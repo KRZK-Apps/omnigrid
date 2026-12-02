@@ -647,6 +647,32 @@ export interface RowHeightUpdateOptions {
 }
 
 /**
+ * Structural grid metrics that can be updated at runtime.
+ *
+ * These drive both the virtualizer geometry (row height, total scroll height)
+ * and the rendered layout, so a single update keeps the scroll math and the
+ * DOM in sync — e.g. when a theme scales the whole grid proportionally.
+ *
+ * @api
+ */
+export interface GridMetrics {
+    /**
+     * Base row height (px) for fixed-height grids. Scaled/derived values
+     * (font size, paddings) live in CSS via `--omnigrid-scale`; this is the
+     * single source of truth the virtualizer uses for row geometry.
+     */
+    rowHeight?: number;
+    /**
+     * Theme scale coefficient (1 = 100%). Core stores it and derives
+     * `rowHeight = Math.round(baseRowHeight * scale)` so the virtualizer
+     * geometry and the CSS tokens stay consistent. Each grid instance owns
+     * its own scale — it does not leak to other grids on the page.
+     * @default 1
+     */
+    scale?: number;
+}
+
+/**
  * Built-in formatting modes for headers inferred from row fields.
  * @api
  */
@@ -682,6 +708,14 @@ export interface GridOptions<T> {
     /** Returns a stable row ID; defaults to the row's current index. Use a stable ID to preserve row identity when rows are reordered. */
     getRowId?: (row: T, index: number) => RowId;
     rowHeight?: number;
+    /**
+     * Theme scale coefficient applied to the base row height (`rowHeight =
+     * Math.round(baseRowHeight * scale)`). `1` means 100%. Each grid instance
+     * owns its own scale — it does not leak to other grids on the page.
+     * @default 1
+     * @api
+     */
+    scale?: number;
     /** Enables automatic text wrapping for all cells. @default false @api */
     wrapText?: boolean;
     /**
@@ -919,6 +953,8 @@ export interface CoreGridState<T> {
     columns: ColumnDef<T>[];
     viewport: ViewportState;
     rowHeight: number;
+    /** Theme scale coefficient (1 = 100%). Drives rowHeight geometry. */
+    scale: number;
     rowOverscan: number;
     columnOverscan: number;
     /** Cells currently flashed, keyed by `${rowId}:${columnId}` → expiry timestamp. */
@@ -1444,6 +1480,14 @@ export interface CoreGridApi<T> {
      * @api
      */
     setRowHeight(rowIndex: number, height: number, options?: RowHeightUpdateOptions): number;
+    /**
+     * Updates structural grid metrics at runtime (e.g. the base row height when
+     * a theme scales the grid). Recomputes the virtualizer geometry and notifies
+     * Store subscribers so the host re-renders with the new layout.
+     * @param metrics - Metrics to apply; omitted fields are left unchanged.
+     * @api
+     */
+    setMetrics(metrics: GridMetrics): void;
     /**
      * Removes a measured row height (e.g. when row content collapses back to
      * the estimate). Returns the scrollTop correction like `setRowHeight`.

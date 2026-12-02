@@ -7,7 +7,7 @@ import type {
     SlotName,
     SlotPosition,
     SlotRenderContext,
-    UIInputControl,
+    UIControlDescriptor,
 } from "@omnigrid/core";
 import { applyQuickFilter, flattenColumns, getCellValue } from "@omnigrid/core";
 import type { QuickFilterPluginOptions, QuickFilterSlotName } from "./types.js";
@@ -99,31 +99,39 @@ export class QuickFilterPlugin<T> implements GridPlugin<T> {
      * @returns UI input control descriptor.
      * @api
      */
-    public describe(api?: GridApi<T>): UIInputControl {
+    public describe(api?: GridApi<T>): UIControlDescriptor {
         const currentApi: GridApi<T> | undefined = api ?? this.api;
         const value: string = currentApi && !currentApi.isDestroyed() ? currentApi.getQuickFilter() : this.currentValue;
 
         return {
             id: "omnigrid-quick-filter-input",
-            type: "text",
-            ariaLabel: this.ariaLabel,
-            icon: "search",
-            value,
-            placeholder: this.placeholder,
-            debounceMs: this.debounceMs,
-            className: "omnigrid-quick-filter-input",
-            onChange: (nextValue: string) => {
-                this.setQuery(nextValue);
-            },
-            onEnter: () => {
-                if (this.debounceTimer !== null) {
-                    clearTimeout(this.debounceTimer);
-                    this.debounceTimer = null;
-                }
-                if (this.api && !this.api.isDestroyed()) {
-                    this.api.setQuickFilter(this.currentValue);
-                }
-            },
+            type: "group",
+            direction: "row",
+            gap: "var(--omnigrid-control-gap, 8px)",
+            children: [
+                { id: "quick-filter-icon", type: "icon", name: "search" },
+                {
+                    id: "omnigrid-quick-filter-field",
+                    type: "text",
+                    ariaLabel: this.ariaLabel,
+                    value,
+                    placeholder: this.placeholder,
+                    debounceMs: this.debounceMs,
+                    className: "omnigrid-quick-filter-input",
+                    onChange: (nextValue: string) => {
+                        this.setQuery(nextValue);
+                    },
+                    onEnter: () => {
+                        if (this.debounceTimer !== null) {
+                            clearTimeout(this.debounceTimer);
+                            this.debounceTimer = null;
+                        }
+                        if (this.api && !this.api.isDestroyed()) {
+                            this.api.setQuickFilter(this.currentValue);
+                        }
+                    },
+                },
+            ],
         };
     }
 

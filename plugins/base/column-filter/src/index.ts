@@ -165,45 +165,72 @@ export class ColumnFilterPlugin<T> implements GridPlugin<T> {
         const controls: UIControlDescriptor[] = [
             {
                 id: "operator",
-                type: "select",
-                label: "Condition",
-                value: operator,
-                options: selectOptions,
-                onChange: (value: string) => {
-                    const next = value as FilterOperator;
-                    this.draftOperator = next;
-                    if (isValueless(next) || current?.value !== undefined || current?.valueTo !== undefined) {
-                        apply({ ...current, operator: next, value: isValueless(next) ? undefined : current?.value });
-                    } else {
-                        this.openColumnFilter(columnId);
-                    }
-                },
+                type: "group",
+                direction: "column",
+                gap: "var(--omnigrid-control-gap, 8px)",
+                children: [
+                    {
+                        id: "operator-field",
+                        type: "select",
+                        value: operator,
+                        options: selectOptions,
+                        onChange: (value: string) => {
+                            const next = value as FilterOperator;
+                            this.draftOperator = next;
+                            if (isValueless(next) || current?.value !== undefined || current?.valueTo !== undefined) {
+                                apply({
+                                    ...current,
+                                    operator: next,
+                                    value: isValueless(next) ? undefined : current?.value,
+                                });
+                            } else {
+                                this.openColumnFilter(columnId);
+                            }
+                        },
+                    },
+                ],
             },
         ];
 
         if (!isValueless(operator)) {
             controls.push({
                 id: "value",
-                type: inputType,
-                label: operator === "inRange" ? "From" : "Value",
-                value: toText(current?.value),
-                debounceMs: this.debounceMs,
-                onChange: (value: string) => apply({ ...current, operator, value: value || undefined }),
-                onEnter: () => {
-                    this.closeAfterApply = true;
-                },
+                type: "group",
+                direction: "column",
+                gap: "var(--omnigrid-control-gap, 8px)",
+                children: [
+                    {
+                        id: "value-field",
+                        type: inputType,
+                        value: toText(current?.value),
+                        debounceMs: this.debounceMs,
+                        onChange: (value: string) => apply({ ...current, operator, value: value || undefined }),
+                        onEnter: () => {
+                            this.closeAfterApply = true;
+                        },
+                    },
+                ],
             });
             if (operator === "inRange") {
                 controls.push({
                     id: "valueTo",
-                    type: inputType,
-                    label: "To",
-                    value: toText(current?.valueTo),
-                    debounceMs: this.debounceMs,
-                    onChange: (valueTo: string) => apply({ ...current, operator, valueTo: valueTo || undefined }),
-                    onEnter: () => {
-                        this.closeAfterApply = true;
-                    },
+                    type: "group",
+                    direction: "column",
+                    gap: "var(--omnigrid-control-gap, 8px)",
+                    children: [
+                        { id: "valueTo-label", type: "label", text: "To" },
+                        {
+                            id: "valueTo-field",
+                            type: inputType,
+                            value: toText(current?.valueTo),
+                            debounceMs: this.debounceMs,
+                            onChange: (valueTo: string) =>
+                                apply({ ...current, operator, valueTo: valueTo || undefined }),
+                            onEnter: () => {
+                                this.closeAfterApply = true;
+                            },
+                        },
+                    ],
                 });
             }
         }
@@ -222,22 +249,29 @@ export class ColumnFilterPlugin<T> implements GridPlugin<T> {
         const controls: UIControlDescriptor[] = [
             {
                 id: "boolean-select",
-                type: "select",
-                label: "Filter",
-                value: selectValue,
-                options: [
-                    { value: "all", label: "All" },
-                    { value: "true", label: "Yes" },
-                    { value: "false", label: "No" },
+                type: "group",
+                direction: "column",
+                gap: "var(--omnigrid-control-gap, 8px)",
+                children: [
+                    {
+                        id: "boolean-field",
+                        type: "select",
+                        value: selectValue,
+                        options: [
+                            { value: "all", label: "All" },
+                            { value: "true", label: "Yes" },
+                            { value: "false", label: "No" },
+                        ],
+                        onChange: (value: string) => {
+                            if (value === "all") {
+                                api.setColumnFilter(columnId, null);
+                            } else {
+                                api.setColumnFilter(columnId, { operator: "equals", value: value === "true" });
+                            }
+                            this.openColumnFilter(columnId);
+                        },
+                    },
                 ],
-                onChange: (value: string) => {
-                    if (value === "all") {
-                        api.setColumnFilter(columnId, null);
-                    } else {
-                        api.setColumnFilter(columnId, { operator: "equals", value: value === "true" });
-                    }
-                    this.openColumnFilter(columnId);
-                },
             },
         ];
 
@@ -294,22 +328,28 @@ export class ColumnFilterPlugin<T> implements GridPlugin<T> {
         const controls: UIControlDescriptor[] = [
             {
                 id: "multi-select",
-                type: "multi-select",
-                label: "Select values",
-                options: multiSelectOptions,
-                onChange: (newSelected: string[]) => {
-                    this.multiSelectDraft.set(columnId, newSelected);
-                    if (newSelected.length === 0 || newSelected.length === items.length) {
-                        api.setColumnFilter(columnId, null);
-                    } else {
-                        api.setColumnFilter(columnId, { operator: "in", value: newSelected });
-                    }
-                    this.openColumnFilter(columnId);
-                },
+                type: "group",
+                direction: "column",
+                gap: "var(--omnigrid-control-gap, 8px)",
+                children: [
+                    {
+                        id: "multi-select-field",
+                        type: "multi-select",
+                        options: multiSelectOptions,
+                        onChange: (newSelected: string[]) => {
+                            this.multiSelectDraft.set(columnId, newSelected);
+                            if (newSelected.length === 0 || newSelected.length === items.length) {
+                                api.setColumnFilter(columnId, null);
+                            } else {
+                                api.setColumnFilter(columnId, { operator: "in", value: newSelected });
+                            }
+                            this.openColumnFilter(columnId);
+                        },
+                    },
+                ],
             },
         ];
 
         return { id: `${POPUP_PREFIX}${columnId}`, anchor: this.anchor, placement: "bottom-end", controls };
     }
 }
-

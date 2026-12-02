@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useOmnigridPortalContainer } from "./portalContext.js";
 import type { CellTooltipRenderContext, CellTooltipRenderer } from "./reactColumnDef.js";
 import type { CellTooltipOptions } from "./types.js";
 
@@ -30,7 +31,7 @@ export function isTextOverflowed(textWidth: number, containerWidth: number): boo
 
 /** Props for the delegated tooltip layer mounted by the grid. */
 export interface CellTooltipLayerProps {
-    /** Viewport whose cell and header descendants are checked on pointer entry. */
+    /** Grid root whose cell and header descendants are checked on pointer entry. */
     viewportRef: RefObject<HTMLDivElement | null>;
     /** Optional renderer for the truncated cell or header's full text. */
     renderer?: CellTooltipRenderer;
@@ -41,12 +42,18 @@ export interface CellTooltipLayerProps {
 }
 
 /** Displays a tooltip only when hovered cell or header content exceeds its visible bounds. */
-export function CellTooltipLayer({ viewportRef, renderer, className, resolveCellTooltip }: CellTooltipLayerProps): ReactNode {
+export function CellTooltipLayer({
+    viewportRef,
+    renderer,
+    className,
+    resolveCellTooltip,
+}: CellTooltipLayerProps): ReactNode {
     const [tooltip, setTooltip] = useState<TooltipData | null>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef(renderer);
     const classNameRef = useRef(className);
     const resolveCellTooltipRef = useRef(resolveCellTooltip);
+    const portalContainer = useOmnigridPortalContainer();
     rendererRef.current = renderer;
     classNameRef.current = className;
     resolveCellTooltipRef.current = resolveCellTooltip;
@@ -64,20 +71,22 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
         };
         const handlePointerOver = (event: PointerEvent): void => {
             if (!(event.target instanceof Element)) return;
-            const container: HTMLElement | null = event.target.closest<HTMLElement>('[role="cell"], [role="columnheader"]');
-            if (!container || !viewport.contains(container)) {
+            const cellContainer: HTMLElement | null = event.target.closest<HTMLElement>(
+                '[role="cell"], [role="columnheader"]',
+            );
+            if (!cellContainer || !viewport.contains(cellContainer)) {
                 dismiss();
                 return;
             }
-            if (activeContainer === container) {
+            if (activeContainer === cellContainer) {
                 if (!activeHoverTarget?.contains(event.target)) dismiss();
                 return;
             }
 
-            const isCell: boolean = container.getAttribute("role") === "cell";
+            const isCell: boolean = cellContainer.getAttribute("role") === "cell";
             const content: HTMLElement | null = isCell
-                ? container.querySelector<HTMLElement>(".omnigrid-cell-content")
-                : container.querySelector<HTMLElement>(".omnigrid-header-label") ?? container;
+                ? cellContainer.querySelector<HTMLElement>(".omnigrid-cell-content")
+                : (cellContainer.querySelector<HTMLElement>(".omnigrid-header-label") ?? cellContainer);
             if (!content) {
                 dismiss();
                 return;
@@ -86,8 +95,15 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
                 dismiss();
                 return;
             }
-            const nestedTruncation: HTMLElement | null = isCell ? content.querySelector<HTMLElement>(".omnigrid-cell-truncated") : null;
-            const overflowTarget: HTMLElement | null = nestedTruncation && isOverflowed(nestedTruncation) ? nestedTruncation : isOverflowed(content) ? content : null;
+            const nestedTruncation: HTMLElement | null = isCell
+                ? content.querySelector<HTMLElement>(".omnigrid-cell-truncated")
+                : null;
+            const overflowTarget: HTMLElement | null =
+                nestedTruncation && isOverflowed(nestedTruncation)
+                    ? nestedTruncation
+                    : isOverflowed(content)
+                      ? content
+                      : null;
             if (!overflowTarget) {
                 dismiss();
                 return;
@@ -99,16 +115,18 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
             }
 
             const rect: DOMRect = overflowTarget.getBoundingClientRect();
-            activeContainer = container;
+            activeContainer = cellContainer;
             activeHoverTarget = overflowTarget;
             const columnTooltip: CellTooltipOptions | undefined =
-                isCell && container.dataset.columnId ? resolveCellTooltipRef.current?.(container.dataset.columnId) : undefined;
+                isCell && cellContainer.dataset.columnId
+                    ? resolveCellTooltipRef.current?.(cellContainer.dataset.columnId)
+                    : undefined;
             setTooltip({
                 text,
                 anchorRect: rect,
                 pointer: { clientX: event.clientX, clientY: event.clientY },
                 source: isCell ? "cell" : "header",
-                columnId: isCell ? container.dataset.columnId : undefined,
+                columnId: isCell ? cellContainer.dataset.columnId : undefined,
                 placement: "bottom",
                 renderer: columnTooltip?.renderer ?? rendererRef.current,
                 className: columnTooltip?.className ?? classNameRef.current,
@@ -122,13 +140,13 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
 
         viewport.addEventListener("pointerover", handlePointerOver);
         viewport.addEventListener("pointerout", handlePointerOut);
-        viewport.addEventListener("scroll", dismiss, { passive: true });
+        viewport.addEventListener("scroll", dismiss, { capture: true, passive: true });
         window.addEventListener("scroll", dismiss, true);
         window.addEventListener("resize", dismiss);
         return () => {
             viewport.removeEventListener("pointerover", handlePointerOver);
             viewport.removeEventListener("pointerout", handlePointerOut);
-            viewport.removeEventListener("scroll", dismiss);
+            viewport.removeEventListener("scroll", dismiss, true);
             window.removeEventListener("scroll", dismiss, true);
             window.removeEventListener("resize", dismiss);
         };
@@ -141,13 +159,17 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
         const rect: DOMRect = element.getBoundingClientRect();
         const left: number = Math.max(8, Math.min(tooltip.anchorRect.left, window.innerWidth - rect.width - 8));
         const belowTop: number = tooltip.anchorRect.bottom + 6;
-        const placement: CellTooltipRenderContext["placement"] = belowTop + rect.height <= window.innerHeight - 8 ? "bottom" : "top";
+        const placement: CellTooltipRenderContext["placement"] =
+            belowTop + rect.height <= window.innerHeight - 8 ? "bottom" : "top";
         const top: number = placement === "bottom" ? belowTop : Math.max(8, tooltip.anchorRect.top - rect.height - 6);
         element.style.left = `${left}px`;
         element.style.top = `${top}px`;
         element.dataset.placement = placement;
         const arrowX: number = tooltip.pointer?.clientX ?? tooltip.anchorRect.left + tooltip.anchorRect.width / 2;
-        element.style.setProperty("--omnigrid-tooltip-arrow-x", `${Math.max(8, Math.min(arrowX - left, rect.width - 8))}px`);
+        element.style.setProperty(
+            "--omnigrid-tooltip-arrow-x",
+            `${Math.max(8, Math.min(arrowX - left, rect.width - 8))}px`,
+        );
         element.style.setProperty("--omnigrid-tooltip-arrow-y", placement === "bottom" ? "0px" : `${rect.height}px`);
         if (tooltip.placement !== placement) {
             setTooltip((current) => (current === tooltip ? { ...current, placement } : current));
@@ -165,10 +187,16 @@ export function CellTooltipLayer({ viewportRef, renderer, className, resolveCell
     };
     const content: ReactNode = tooltip.renderer ? tooltip.renderer(tooltip.text, renderContext) : tooltip.text;
     const tooltipClassName: string = ["omnigrid-cell-tooltip", tooltip.className].filter(Boolean).join(" ");
+    if (!portalContainer) return null;
     return createPortal(
-        <div ref={tooltipRef} className={tooltipClassName} role="tooltip" style={{ left: 0, top: 0 }}>
+        <div
+            ref={tooltipRef}
+            className={tooltipClassName}
+            role="tooltip"
+            style={{ left: 0, top: 0 }}
+        >
             {content}
         </div>,
-        document.body,
+        portalContainer,
     );
 }

@@ -30,6 +30,7 @@ import type {
     DefaultColumnDef,
     GridApi,
     GridEvents,
+    GridMetrics,
     GridOptions,
     GridPlugin,
     GridState,
@@ -170,6 +171,7 @@ export class Grid<T> implements GridApi<T> {
         this.autoColumnsPending = options.columns === undefined && (options.data?.length ?? 0) === 0;
         this.autoColumnHeaderMode = options.autoColumnHeaderMode;
         this.getColumnHeader = options.getColumnHeader;
+        const scale: number = options.scale ?? 1;
         const state: GridState<T> = {
             data: options.data ?? [],
             columns: applyWrapText(
@@ -181,7 +183,8 @@ export class Grid<T> implements GridApi<T> {
                 options.wrapText,
             ),
             viewport: { width: 0, height: 0, scrollTop: 0, scrollLeft: 0 },
-            rowHeight: options.rowHeight ?? 32,
+            rowHeight: options.rowHeight ?? Math.round(32 * scale),
+            scale,
             groupBy: [],
             expandedGroups: {},
             groupColumnMode: "single",
@@ -668,11 +671,14 @@ export class Grid<T> implements GridApi<T> {
         // registration. During scroll the pipeline is NOT re-run — critical
         // optimization for DOM Pool operation with large row counts.
         if (this.processedDataCache !== null) return this.processedDataCache;
+        performance.mark("omnigrid.processedData.start");
         const state: GridState<T> = this.getState();
         const filtered: T[] = this.getFilteredData();
         const legacyProcessed: T[] = [...this.dataProcessors].reduce((data, processor) => processor(data), filtered);
         const result: T[] = this.pipeline.process(legacyProcessed, state);
         this.processedDataCache = result;
+        performance.mark("omnigrid.processedData.end");
+        performance.measure("OmniGrid getProcessedData pipeline", "omnigrid.processedData.start", "omnigrid.processedData.end");
         return result;
     }
 
@@ -1084,6 +1090,38 @@ export class Grid<T> implements GridApi<T> {
         this.virtualizer.resetAllRowHeights();
         this.revision += 1;
         this.store.setState({}, { force: true });
+    }
+
+    /**
+     * Updates structural grid metrics at runtime (e.g. the base row height when
+     * a theme scales the whole grid). Recomputes the virtualizer geometry and
+     * notifies Store subscribers so the host re-renders with the new layout.
+     * @param metrics - Metrics to apply; omitted fields are left unchanged.
+     * @api
+     */
+    public setMetrics(metrics: GridMetrics): void {
+        this.assertActive();
+        const nextScale: number | undefined = metrics.scale;
+        const nextRowHeight: number | undefined = metrics.rowHeight;
+        let resolvedScale: number | undefined = nextScale;
+        let resolvedRowHeight: number | undefined = nextRowHeight;
+        if (nextScale !== undefined && Number.isFinite(nextScale) && nextScale > 0) {
+            resolvedScale = nextScale;
+            if (nextRowHeight === undefined) {
+                resolvedRowHeight = Math.round(32 * nextScale);
+            }
+        }
+        const state: GridState<T> = this.getState();
+        const scaleChanged: boolean = resolvedScale !== undefined && resolvedScale !== state.scale;
+        const rowHeightChanged: boolean = resolvedRowHeight !== undefined && resolvedRowHeight !== state.rowHeight;
+        if (!scaleChanged && !rowHeightChanged) return;
+        if (scaleChanged || rowHeightChanged) {
+            this.virtualizer.setBaseRowHeight(resolvedRowHeight ?? state.rowHeight);
+        }
+        this.store.setState({
+            ...(resolvedScale !== undefined ? { scale: resolvedScale } : {}),
+            ...(resolvedRowHeight !== undefined ? { rowHeight: resolvedRowHeight } : {}),
+        });
     }
 
     /**
@@ -1638,12 +1676,21 @@ export class Grid<T> implements GridApi<T> {
         if (this.overlayManual) return;
 
         const state = this.store.getState();
-        const processedData = this.getProcessedData();
+        const loading = this.loading || !this.hasData;
+
+        let processedData: T[] | undefined;
+        if (!loading && this.loadError === undefined) {
+            if (state.data.length === 0) {
+                processedData = [];
+            } else {
+                processedData = this.getProcessedData();
+            }
+        }
         const type: OverlayType | null = evaluateAutoOverlay({
-            loading: this.loading || !this.hasData,
+            loading,
             error: this.loadError,
             rawData: state.data,
-            processedData,
+            processedData: processedData ?? [],
         });
         const next: OverlayState = type
             ? {

@@ -14,6 +14,28 @@ import type { ResolvedColumnPresentation } from "./types.js";
 export type { ResolvedColumnPresentation };
 
 /**
+ * Collects dataset values only when a column-level presentation callback needs them.
+ *
+ * @param column - Leaf column definition.
+ * @param getData - Returns the processed rows only when required.
+ * @param getValue - Resolves the value for a row and column.
+ * @returns Values for data-dependent presentation, or an empty array otherwise.
+ * @internal
+ */
+export function getColumnPresentationValues<T>(
+    column: ColumnLeafDef<T>,
+    getData: () => T[],
+    getValue: (row: T, column: ColumnLeafDef<T>) => unknown,
+): unknown[] {
+    const needsValues: boolean =
+        column.getColumnStyle !== undefined ||
+        column.getColumnClass !== undefined ||
+        Object.keys(column.columnClassRules ?? {}).length > 0;
+    if (!needsValues) return [];
+    return getData().map((row: T): unknown => getValue(row, column));
+}
+
+/**
  * Resolves column-level presentation once for the entire column across the entire dataset.
  *
  * Evaluates `getColumnStyle`, `getColumnClass`, and `columnClassRules`.

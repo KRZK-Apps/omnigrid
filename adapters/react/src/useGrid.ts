@@ -169,6 +169,32 @@ export function useGrid<T>(options: ReactGridOptions<T>): UseGridResult<T> {
         if (options.filterModel) grid.setFilterModel(options.filterModel);
     }, [grid, options.filterModel]);
 
+    // Sync the base row height when the prop changes (e.g. a theme scaling the
+    // whole grid). The Grid constructor already applied the initial value, so
+    // the first run is skipped. Without this the virtualizer geometry would stay
+    // at the construction-time height and the scroll math would drift.
+    // Sync the base row height when the prop changes. The Grid constructor
+    // already applied the initial value, so the first run is skipped.
+    const rowHeightSyncedRef = useRef<number | undefined>(options.rowHeight);
+    useEffect(() => {
+        if (grid.isDestroyed()) return;
+        if (options.rowHeight === rowHeightSyncedRef.current) return;
+        rowHeightSyncedRef.current = options.rowHeight;
+        grid.setMetrics({ rowHeight: options.rowHeight });
+    }, [grid, options.rowHeight]);
+
+    // Sync the theme scale when the prop changes. Core derives rowHeight from
+    // scale (baseRowHeight × scale) and updates the virtualizer geometry, so
+    // scroll math stays in sync. Each grid instance owns its own scale — this
+    // does NOT leak into other grids on the page.
+    const scaleSyncedRef = useRef<number | undefined>(options.scale);
+    useEffect(() => {
+        if (grid.isDestroyed()) return;
+        if (options.scale === scaleSyncedRef.current) return;
+        scaleSyncedRef.current = options.scale;
+        grid.setMetrics({ scale: options.scale });
+    }, [grid, options.scale]);
+
     // Sync loading state. An explicit boolean prop always wins and is applied
     // on every change (including the first flush — the Grid constructor may
     // have been created with a stale value). `undefined` means the host does

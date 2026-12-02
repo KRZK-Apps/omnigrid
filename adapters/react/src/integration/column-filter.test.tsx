@@ -30,9 +30,20 @@ const columns: ColumnDef<ItemRow>[] = [
     { id: "category", field: "category", header: "Category", width: 120 },
 ];
 
+function findControl(items: unknown[], id: string): unknown {
+    for (const item of items as unknown[]) {
+        if ((item as { id?: string })?.id === id) return item;
+        if ((item as { type?: string; children?: unknown[] })?.type === "group" && (item as { children?: unknown[] }).children) {
+            const found = findControl((item as { children: unknown[] }).children, id);
+            if (found) return found;
+        }
+    }
+    return undefined;
+}
+
 function control<T>(grid: Grid<T>, id: string): { value: unknown; onChange: (value: string) => void } {
     const popup = grid.getPopup();
-    const found = popup?.controls.find((item) => item.id === id);
+    const found = findControl(popup?.controls ?? [], id);
     return found as { value: unknown; onChange: (value: string) => void };
 }
 
@@ -49,7 +60,7 @@ describe("ColumnFilterPlugin React integration", () => {
         expect(html).toContain('class="omnigrid-control-input" type="text"');
         expect(html).toContain('class="omnigrid-select-button"');
 
-        const input = control(grid, "value") as UIInputControl;
+        const input = control(grid, "value-field") as UIInputControl;
         input.onChange("Al");
         expect(grid.getFilterModel().name.conditions[0]).toEqual({ operator: "contains", value: "Al" });
         expect(grid.getProcessedData()).toHaveLength(1);
@@ -67,7 +78,7 @@ describe("ColumnFilterPlugin React integration", () => {
         expect(html).toContain('type="number"');
         expect(html).toContain("omnigrid-popup");
 
-        const opSelect = control(grid, "operator") as UISelectControl;
+        const opSelect = control(grid, "operator-field") as UISelectControl;
         opSelect.onChange("inRange");
 
         const html2: string = renderToStaticMarkup(createElement(PopupHost<ItemRow>, { grid }));
@@ -86,7 +97,7 @@ describe("ColumnFilterPlugin React integration", () => {
 
         expect(html).toContain("omnigrid-popup");
 
-        const boolSelect = control(grid, "boolean-select") as UISelectControl;
+        const boolSelect = control(grid, "boolean-field") as UISelectControl;
         boolSelect.onChange("true");
         expect(grid.getFilterModel().active.conditions[0]).toEqual({ operator: "equals", value: true });
         expect(grid.getProcessedData()).toHaveLength(2);
@@ -103,7 +114,7 @@ describe("ColumnFilterPlugin React integration", () => {
 
         expect(html).toContain("omnigrid-popup");
 
-        const multi = control(grid, "multi-select") as { value: unknown; onChange: (value: string[]) => void };
+        const multi = control(grid, "multi-select-field") as { value: unknown; onChange: (value: string[]) => void };
         multi.onChange(["Food"]);
         expect(grid.getFilterModel().category.conditions[0]).toEqual({ operator: "in", value: ["Food"] });
         expect(grid.getProcessedData()).toHaveLength(2);

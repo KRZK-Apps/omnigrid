@@ -163,10 +163,9 @@ export class PooledRowPane<T> {
 
     /** Single row positioning operation — transform only (no reflow). */
     public setOffsetY(offsetY: number): void {
-        const roundedOffsetY: number = Math.round(offsetY);
-        if (this.offsetY !== roundedOffsetY) this.cancelAnimation();
-        this.offsetY = roundedOffsetY;
-        this.host.style.transform = `translate3d(0, ${roundedOffsetY}px, 0)`;
+        if (this.offsetY !== offsetY) this.cancelAnimation();
+        this.offsetY = offsetY;
+        this.host.style.transform = `translate3d(0, ${offsetY}px, 0)`;
     }
 
     /** Returns the current virtualized row position in grid coordinates. */

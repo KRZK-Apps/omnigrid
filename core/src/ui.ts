@@ -39,9 +39,8 @@ export interface UIControlBase {
     className?: string;
 }
 
-/** Single-line text, number or date input. @api */
-export interface UIInputControl extends UIControlBase {
-    type: "text" | "number" | "date";
+/** Properties shared by all input controls. @api */
+export interface UIInputBase extends UIControlBase {
     /** Current value. */
     value: string;
     /** Placeholder text. */
@@ -53,6 +52,52 @@ export interface UIInputControl extends UIControlBase {
     /** Called when the user presses Enter while the input is focused. */
     onEnter?: () => void;
 }
+
+/** Single-line text input. @api */
+export interface UITextInputControl extends UIInputBase {
+    type: "text";
+    /** Maximum number of characters. */
+    maxLength?: number;
+}
+
+/** Numeric input. @api */
+export interface UINumberInputControl extends UIInputBase {
+    type: "number";
+    /** Minimum allowed value. */
+    min?: number;
+    /** Maximum allowed value. */
+    max?: number;
+    /** Step increment. */
+    step?: number;
+}
+
+/** Localized strings for a date input. @api */
+export interface UIDateLocaleStrings {
+    /** Month names (12). */
+    months?: readonly string[];
+    /** Short weekday names (7). */
+    weekdaysShort?: readonly string[];
+    /** Label for "today". */
+    todayLabel?: string;
+    /** Label for "clear". */
+    clearLabel?: string;
+}
+
+/** Date input. @api */
+export interface UIDateInputControl extends UIInputBase {
+    type: "date";
+    /** Minimum selectable date (ISO `YYYY-MM-DD`). */
+    minDate?: string;
+    /** Maximum selectable date (ISO `YYYY-MM-DD`). */
+    maxDate?: string;
+    /** Display format. */
+    dateFormat?: string;
+    /** Per-control locale override. */
+    locale?: UIDateLocaleStrings;
+}
+
+/** Single-line text, number or date input. @api */
+export type UIInputControl = UITextInputControl | UINumberInputControl | UIDateInputControl;
 
 /** Drop-down select. @api */
 export interface UISelectControl extends UIControlBase {
@@ -74,13 +119,38 @@ export interface UICheckboxDescriptor extends UIControlBase {
     onChange: (checked: boolean) => void;
 }
 
+/** Radio option. @api */
+export interface UIRadioOption {
+    /** Value of the item. */
+    value: string;
+    /** Human-readable label. */
+    label: string;
+}
+
+/** Radio button group. @api */
+export interface UIRadioControl extends UIControlBase {
+    type: "radio";
+    /** Layout direction of the options. @default "row" */
+    direction?: "row" | "column";
+    /** Available options. */
+    options: UIRadioOption[];
+    /** Currently selected value. */
+    value: string;
+    /** Called with the newly selected value. */
+    onChange: (value: string) => void;
+}
+
 /** Push button. @api */
 export interface UIButtonControl extends UIControlBase {
     type: "button";
     /** Button caption. */
-    text: string;
+    text?: string;
+    /** Icon name rendered inside the button. */
+    icon?: string;
     /** Visual emphasis. @default "secondary" */
-    variant?: "primary" | "secondary";
+    variant?: "primary" | "secondary" | "ghost";
+    /** CSS width; when omitted the button stretches to full parent width. */
+    width?: string;
     /** Called when the button is clicked. */
     onClick: () => void;
 }
@@ -116,10 +186,26 @@ export interface UIMultiSelectControl extends UIControlBase {
 /** Container laying out child controls. @api */
 export interface UIGroupControl extends UIControlBase {
     type: "group";
-    /** Layout direction. @default "column" */
+    /** Layout direction. @default "row" */
     direction?: "row" | "column";
+    /** Gap between child controls. @default "var(--omnigrid-control-gap, 8px)" */
+    gap?: string;
     /** Nested controls. */
     children: UIControlDescriptor[];
+}
+
+/** Renders a monochrome icon resolved through the grid's icon registry. @api */
+export interface UIIconControl extends UIControlBase {
+    type: "icon";
+    /** Icon name resolved through {@link GridApi.icons}. */
+    name: string;
+}
+
+/** Visual separator. @api */
+export interface UISeparatorControl extends UIControlBase {
+    type: "separator";
+    /** Orientation. @default "horizontal" */
+    orientation?: "horizontal" | "vertical";
 }
 
 /** Any declarative control. @api */
@@ -127,10 +213,13 @@ export type UIControlDescriptor =
     | UIInputControl
     | UISelectControl
     | UICheckboxDescriptor
+    | UIRadioControl
     | UIButtonControl
     | UITextBlockControl
     | UIMultiSelectControl
-    | UIGroupControl;
+    | UIGroupControl
+    | UIIconControl
+    | UISeparatorControl;
 
 /** Viewport-relative anchor rectangle (CSS pixels) a popup is positioned against. @api */
 export interface UIPopupAnchor {

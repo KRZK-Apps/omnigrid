@@ -44,12 +44,10 @@ describe("QuickFilterPlugin React integration", () => {
         });
 
         const html: string = renderToStaticMarkup(createElement("div", null, reactNode));
-        expect(html).toContain("omnigrid-control omnigrid-control-text");
         expect(html).toContain("omnigrid-control-input");
         expect(html).toContain('placeholder="Filter users..."');
         expect(html).toContain('type="text"');
         // The filter icon from the core icon registry renders before the input body.
-        expect(html).toContain("omnigrid-control-body");
         expect(html).toContain('class="omnigrid-icon omnigrid-icon-search"');
         expect(html.indexOf("omnigrid-icon-search")).toBeLessThan(html.indexOf("omnigrid-control-input"));
     });

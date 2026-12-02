@@ -76,6 +76,7 @@ export class DomPool<T> {
      * report describing the update.
      */
     public update(viewport: DomPoolUpdateOptions<T>): DomPoolUpdate<T> {
+        performance.mark("omnigrid.domPool.update.start");
         this.assertActive();
 
         const { data, rowRange, rowHeight, rowOffsets, rowHeights, visibleRowRange, rowWidth, skipBind } = viewport;
@@ -243,6 +244,9 @@ export class DomPool<T> {
         }
 
         this.forceRebind = false;
+
+        performance.mark("omnigrid.domPool.update.end");
+        performance.measure("OmniGrid DomPool.update", "omnigrid.domPool.update.start", "omnigrid.domPool.update.end");
 
         return {
             windowStart: range.start,

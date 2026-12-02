@@ -22,7 +22,8 @@ describe("renderControl", () => {
         ];
         const html: string = renderToStaticMarkup(createElement(Fragment, null, controls.map(renderControl)));
         expect(html).toContain('id="t" class="omnigrid-control-input" type="text"');
-        expect(html).toContain('id="d" class="omnigrid-control-input" type="date"');
+        expect(html).toContain('id="d" class="omnigrid-control-input" type="text"');
+        expect(html).toContain('class="omnigrid-date-picker-button"');
         expect(html).toContain('value="abc"');
         expect(html).toContain('class="omnigrid-select-button"');
         expect(html).toContain('aria-haspopup="listbox"');
@@ -44,11 +45,36 @@ describe("renderControl", () => {
     });
 
     it("renders the descriptor icon before the control body when a resolver is provided", () => {
-        const descriptor: UIControlDescriptor = { id: "t", type: "text", value: "", icon: "filter", onChange: () => undefined };
+        const descriptor: UIControlDescriptor = {
+            id: "t",
+            type: "group",
+            direction: "row",
+            gap: "var(--omnigrid-control-gap, 8px)",
+            children: [
+                { id: "t-icon", type: "icon", name: "filter" },
+                { id: "t-field", type: "text", value: "", onChange: () => undefined },
+            ],
+        };
         const resolveIcon = (name: string): ReturnType<typeof createElement> => createElement("span", { className: `icon-${name}` }, "icon");
         const html: string = renderToStaticMarkup(createElement(Fragment, null, renderControl(descriptor, resolveIcon)));
-        expect(html).toContain("omnigrid-control-body");
+        expect(html).toContain("icon-filter");
         expect(html.indexOf("icon-filter")).toBeLessThan(html.indexOf("omnigrid-control-input"));
+    });
+
+    it("renders button descriptor icons through the resolver", () => {
+        const descriptor: UIControlDescriptor = {
+            id: "next",
+            type: "button",
+            icon: "chevron-right",
+            variant: "ghost",
+            ariaLabel: "Next page",
+            onClick: () => undefined,
+        };
+        const resolveIcon = (name: string): ReturnType<typeof createElement> =>
+            createElement("span", { className: `icon-${name}` }, "icon");
+        const html: string = renderToStaticMarkup(createElement(Fragment, null, renderControl(descriptor, resolveIcon)));
+        expect(html).toContain("icon-chevron-right");
+        expect(html).toContain('aria-label="Next page"');
     });
 
     it("renders the multi-select select-all checkbox checked when all options are selected", () => {
@@ -97,7 +123,16 @@ describe("PopupHost", () => {
         const grid = new Grid<Row>({ columns, data: [{ id: 1 }] });
         grid.openPopup({
             id: "test-popup",
-            controls: [{ id: "f", type: "text", value: "", icon: "filter", onChange: () => undefined }],
+            controls: [{
+                id: "f",
+                type: "group",
+                direction: "row",
+                gap: "var(--omnigrid-control-gap, 8px)",
+                children: [
+                    { id: "f-icon", type: "icon", name: "filter" },
+                    { id: "f-field", type: "text", value: "", onChange: () => undefined },
+                ],
+            }],
         });
 
         const html: string = renderToStaticMarkup(createElement(PopupHost<Row>, { grid }));

@@ -67,7 +67,7 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
     private checkboxRenderer: SelectionRenderer<T>;
     private onSelectionChange?: (state: SelectionState<T>) => void;
     private readonly selectionColumnId: string;
-    private readonly selectionColumnWidth: number;
+    private selectionColumnWidth: number;
     private readonly selectedRowIds = new Set<RowId>();
     private anchorIndex?: number;
     private unregisterRowClick?: () => void;
@@ -84,7 +84,7 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
         this.checkboxRenderer = options.checkboxRenderer ?? defaultCheckboxRenderer;
         this.onSelectionChange = options.onSelectionChange;
         this.selectionColumnId = options.selectionColumnId ?? CHECKBOX_COLUMN_DEFAULT_ID;
-        this.selectionColumnWidth = options.selectionColumnWidth ?? 40;
+        this.selectionColumnWidth = Math.round((options.selectionColumnWidth ?? 40) * (options.scale ?? 1));
     }
 
     public register(api: GridApi<T>): () => void {
@@ -386,6 +386,7 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
             minWidth: this.selectionColumnWidth,
             maxWidth: this.selectionColumnWidth,
             align: "center",
+            headerAlign: "center",
             sortable: false,
             filterable: false,
             stopHeaderClick: true,
@@ -535,6 +536,7 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
         if (newOptions.isRowSelectable !== undefined) (this as any).isRowSelectable = newOptions.isRowSelectable;
         if (newOptions.checkboxRenderer !== undefined) (this as any).checkboxRenderer = newOptions.checkboxRenderer;
         if (newOptions.onSelectionChange !== undefined) this.onSelectionChange = newOptions.onSelectionChange;
+        if (newOptions.selectionColumnWidth !== undefined) this.selectionColumnWidth = newOptions.selectionColumnWidth;
 
         this.updateColumns();
         this.validateSelection();

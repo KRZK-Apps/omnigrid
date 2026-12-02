@@ -4,6 +4,9 @@ import type { SlotRenderContext, UIInputControl } from "@omnigrid/core";
 
 import type { CellRoot } from "./reactRoot.js";
 import type { CellTooltipRenderer, ReactGridOptions } from "./reactColumnDef.js";
+import type { ControlRenderers } from "./controls/control-registry.js";
+
+export type { ControlRenderers };
 
 /** Tooltip overrides resolved for a particular data column. */
 export interface CellTooltipOptions {
@@ -22,6 +25,7 @@ export interface CellTooltipOptions {
 export interface ContentBridge<T> {
     registry: Record<string, (payload: unknown, context: SlotRenderContext<T>) => ReactNode>;
     context: () => SlotRenderContext<T>;
+    controlRenderers?: Partial<ControlRenderers>;
 }
 
 /** Column within the pool: definition + geometry from the virtual window. */
@@ -80,6 +84,7 @@ export interface DebouncedInputProps {
 
 export interface PopupHostProps<T> {
     grid: import("@omnigrid/core").GridApi<T>;
+    controlRenderers?: Partial<ControlRenderers>;
 }
 
 export interface UseGridResult<T> {
@@ -142,6 +147,22 @@ interface GridPropsBase<T> extends Omit<ReactGridOptions<T>, "overlayComponents"
     cellTooltipClassName?: string;
     slotComponents?: SlotRendererRegistry<T>;
     overlayComponents?: Record<string, import("@omnigrid/core").OverlayComponent<T>>;
+    /**
+     * Custom control renderers. Keys are control kinds (`text`, `select`, `checkbox`, etc.).
+     * Overrides the built-in renderer for that kind; missing keys fall back to defaults.
+     *
+     * @api
+     * @default {}
+     */
+    controlRenderers?: Partial<ControlRenderers>;
+    /**
+     * Container border radius in px. Applied as `--omnigrid-border-radius` on
+     * the grid root; scoped to this instance, does not affect other grids.
+     *
+     * @api
+     * @default 0
+     */
+    borderRadius?: number;
 }
 
 /**

@@ -5,6 +5,7 @@ import {
     type UIEvent,
     createElement,
     useCallback,
+    useContext,
     useEffect,
     useLayoutEffect,
     useMemo,
@@ -41,7 +42,14 @@ import type {
     SlotRenderContext,
     ViewportData,
 } from "@omnigrid/core";
-import { DomPool, type GridApi, type RowClassRules, type RowId, flattenColumns, isActiveCondition } from "@omnigrid/core";
+import {
+    DomPool,
+    type GridApi,
+    type RowClassRules,
+    type RowId,
+    flattenColumns,
+    isActiveCondition,
+} from "@omnigrid/core";
 
 import { CellTooltipLayer } from "./cellTooltip.js";
 import { type ContentBridge, contentToReactNode, hasRenderableContent } from "./content.js";
@@ -58,11 +66,13 @@ import { computeGroupSegments } from "./groupHeader.js";
 import { renderDefaultOverlay } from "./overlays.js";
 import { PooledRowPane } from "./pooledRow.js";
 import { PopupHost } from "./popup.js";
+import { OmnigridPortalContext, OmnigridPortalProvider, useOmnigridRootElement } from "./portalContext.js";
 import type { ReactColumnLeafDef } from "./reactColumnDef.js";
 import { createCellRoot } from "./reactRoot.js";
 import { getRowRenderParams } from "./rowRenderParams.js";
 import {
     type ResolvedColumnPresentation,
+    getColumnPresentationValues,
     resolveCellClasses,
     resolveCellStyle,
     resolveColumnPresentation,
@@ -74,6 +84,7 @@ import {
 import type { PooledColumn, PooledRowCallbacks } from "./types.js";
 import type {
     CellTooltipOptions,
+    ControlRenderers,
     GridProps,
     OverlayComponent,
     OverlayComponentProps,
@@ -102,6 +113,7 @@ const SLOT_POSITIONS: SlotPosition[] = ["start", "center", "end"];
 const SCROLL_IDLE_WINDOW = 150;
 /** Speed in pixels per millisecond at which scroll updates are committed synchronously. */
 const FAST_SCROLL_VELOCITY: number = 2;
+const DEFAULT_VERTICAL_SCROLLBAR_WIDTH: number = 16;
 const COLUMN_DRAG_TYPE = "application/x-omnigrid-column";
 
 /**
@@ -188,9 +200,12 @@ export function OmniGrid<T>({
     slotComponents,
     cellTooltipRenderer,
     cellTooltipClassName,
+    scale,
+    borderRadius,
+    controlRenderers,
     ...options
 }: GridProps<T>) {
-    const { grid, state, viewportData } = useGrid(options);
+    const { grid, state, viewportData } = useGrid({ ...options, scale });
     const columnTooltipOptions = useMemo(() => {
         const result: Map<string, CellTooltipOptions> = new Map();
         for (const column of flattenColumns(state.columns)) {
@@ -209,9 +224,20 @@ export function OmniGrid<T>({
     }, [state.columns]);
 
     const viewportRef = useRef<HTMLDivElement>(null);
+    const horizontalViewportRef = useRef<HTMLDivElement>(null);
     const layoutRef = useRef<HTMLDivElement>(null);
-    /** Scrollable content wrapper — its height is the total height of all rows. */
+    const rootElementRef = useRef<HTMLDivElement>(null);
+    const setRootElement = useContext(OmnigridPortalContext).setRootElement;
+    const handleRootRef = useCallback(
+        (element: HTMLDivElement | null): void => {
+            rootElementRef.current = element;
+            setRootElement(element);
+        },
+        [setRootElement],
+    );
+    /** Visible row container; the full vertical scroll range lives in verticalContentRef. */
     const contentRef = useRef<HTMLDivElement>(null);
+    const verticalContentRef = useRef<HTMLDivElement>(null);
     const rowsLayerRef = useRef<HTMLDivElement>(null);
     const pinnedLeftRowsLayerRef = useRef<HTMLDivElement>(null);
     const pinnedRightRowsLayerRef = useRef<HTMLDivElement>(null);
@@ -228,6 +254,11 @@ export function OmniGrid<T>({
         time: 0,
         velocity: 0,
     });
+    const touchScrollStartRef = useRef<{
+        clientX: number;
+        clientY: number;
+        scrollTop: number;
+    } | null>(null);
     /** Timestamp of the last scroll event, used to defer row-height anchoring until idle. */
     const lastScrollTimeRef = useRef<number>(0);
     /** Anchoring correction accumulated while the user is scrolling. */
@@ -246,8 +277,8 @@ export function OmniGrid<T>({
     const columnGeometryKeyRef = useRef("");
     /** Content size the scrollbar insets were measured for. */
     const contentSizeKeyRef = useRef("");
-    const scrollbarWidthRef = useRef(0);
     const slotComponentsRef = useRef<SlotRendererRegistry<T>>({});
+    const controlRenderersRef = useRef<Partial<ControlRenderers>>({});
 
     const layersRef = useRef<{ central: RowLayerState<T>; left: RowLayerState<T>; right: RowLayerState<T> } | null>(
         null,
@@ -274,6 +305,7 @@ export function OmniGrid<T>({
 
     optionsRef.current = options;
     slotComponentsRef.current = slotComponents ?? {};
+    controlRenderersRef.current = controlRenderers ?? {};
 
     // Memoized render context for header cells, group cells, and slot content.
     // `state` has a stable reference (from useSyncExternalStore) when the grid
@@ -303,6 +335,36 @@ export function OmniGrid<T>({
         }
     }, [grid, options.rowClassRules]);
 
+    // When the host does NOT pass an explicit `scale` prop, fall back to the
+    // `--omnigrid-scale` CSS variable on the root element. This makes
+    // CSS-variable-driven theming (e.g. a global theme or ThemeExport output)
+    // affect JS-side layout calculations — column widths, row heights — not
+    // just visual styling. Without this, changing `--omnigrid-scale` via CSS
+    // scales fonts/paddings but leaves column widths at their unscaled values,
+    // clipping e.g. the selection checkbox column.
+    useEffect(() => {
+        if (grid.isDestroyed() || scale !== undefined) return;
+        const root = rootElementRef.current;
+        if (!root) return;
+        const computed = getComputedStyle(root).getPropertyValue("--omnigrid-scale").trim();
+        if (!computed) return;
+        const parsed: number = parseFloat(computed);
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        grid.setMetrics({ scale: parsed });
+        // Propagate the resolved scale to selection plugins so the selection
+        // column width (default 40px) scales proportionally too.
+        const selectionWidth: number = Math.round(40 * parsed);
+        for (const plugin of options.plugins ?? []) {
+            if ((plugin as { name?: string }).name === "@omnigrid/selection-plugin") {
+                (
+                    plugin as { updateOptions?: (opts: Partial<{ selectionColumnWidth: number }>) => void }
+                ).updateOptions?.({
+                    selectionColumnWidth: selectionWidth,
+                });
+            }
+        }
+    }, [grid, scale, options.plugins]);
+
     const sizingMode = sizingModeProp ?? (height !== undefined ? "fixed" : "fill");
     if (sizingMode === "fixed" && height === undefined) {
         throw new Error('OmniGrid requires the "height" prop when sizingMode is "fixed".');
@@ -313,6 +375,14 @@ export function OmniGrid<T>({
     delete gridStyle.height;
     const layoutHeight: CSSProperties["height"] =
         sizingMode === "fixed" ? height : sizingMode === "fill" ? (styleHeight ?? "100%") : undefined;
+    const rootStyle: CSSProperties = {
+        display: "flex",
+        flexDirection: "column",
+        height: layoutHeight,
+        minHeight: 0,
+        ...(scale !== undefined ? { "--omnigrid-scale": String(scale) } : {}),
+        ...(borderRadius !== undefined ? { "--omnigrid-border-radius": `${borderRadius}px` } : {}),
+    } as CSSProperties;
     const rowHeight = grid.getState().rowHeight;
 
     // Column-group header stack: `headerRowCount` group rows (one per depth) above
@@ -334,16 +404,23 @@ export function OmniGrid<T>({
             const element: HTMLDivElement | null = ref.current;
             if (element && element.style.height !== layerHeight) element.style.height = layerHeight;
         }
-        const contentHeight: string = `${totalHeight + headerHeight}px`;
         const content: HTMLDivElement | null = contentRef.current;
-        if (content && content.style.height !== contentHeight) content.style.height = contentHeight;
+        if (content && content.style.height !== layerHeight) content.style.height = layerHeight;
+        const verticalContent: HTMLDivElement | null = verticalContentRef.current;
+        const verticalContentHeight: string = `${totalHeight}px`;
+        if (verticalContent && verticalContent.style.height !== verticalContentHeight) {
+            verticalContent.style.height = verticalContentHeight;
+        }
         if (autoHeight) {
             // Auto-height grids grow with their content. React renders the
             // height from the state, which is only updated on a re-render —
             // the measured heights do not trigger one — so the viewport height
             // is written here as well.
-            const viewport: HTMLDivElement | null = viewportRef.current;
-            if (viewport && viewport.style.height !== contentHeight) viewport.style.height = contentHeight;
+            const horizontalViewport: HTMLDivElement | null = horizontalViewportRef.current;
+            const contentHeight: string = `${totalHeight + headerHeight}px`;
+            if (horizontalViewport && horizontalViewport.style.height !== contentHeight) {
+                horizontalViewport.style.height = contentHeight;
+            }
         }
     };
 
@@ -364,12 +441,6 @@ export function OmniGrid<T>({
 
     const measuredHeight = viewportData.totalHeight + headerHeight;
     const hasVerticalOverflow = !autoHeight && measuredHeight > state.viewport.height;
-    // Use "auto" instead of "stable" so the viewport does not reserve space for
-    // a vertical scrollbar before it actually appears. With "stable" the header
-    // container is drawn narrower than full width on first render, then jumps
-    // when the scrollbar materializes. "auto" keeps the header full width and
-    // only cedes space to the scrollbar once it is really needed.
-    const verticalScrollbarGutter = "auto";
     const suppressRowHoverHighlight = options.suppressRowHoverHighlight ?? false;
     const suppressColumnBorders = options.suppressColumnBorders ?? false;
     const cellFlashRaw = options.cellFlash;
@@ -379,7 +450,12 @@ export function OmniGrid<T>({
         ...gridStyle,
         ...(cellFlashDurationMs !== false ? { "--omnigrid-flash-duration": `${cellFlashDurationMs}ms` } : {}),
     };
-    const viewportClassName = ["omnigrid", className, suppressRowHoverHighlight ? "omnigrid-no-row-hover" : null, suppressColumnBorders ? "omnigrid-no-column-borders" : null]
+    const viewportClassName = [
+        "omnigrid",
+        className,
+        suppressRowHoverHighlight ? "omnigrid-no-row-hover" : null,
+        suppressColumnBorders ? "omnigrid-no-column-borders" : null,
+    ]
         .filter(Boolean)
         .join(" ");
     const overlayState: OverlayState | undefined = state.overlay;
@@ -392,6 +468,8 @@ export function OmniGrid<T>({
     const overlayScope: OverlayScope | undefined = overlayState.type
         ? (overlayState.scope ?? (overlayState.type === "error" ? "full" : "bodyOnly"))
         : undefined;
+    const verticalScrollbarWidth: number =
+        hasVerticalOverflow && !overlayScope ? Math.max(scrollbarInsets.right, DEFAULT_VERTICAL_SCROLLBAR_WIDTH) : 0;
     const overlayBlocksHorizontalScroll: boolean = overlayState.type ? (overlayState.blockScroll ?? false) : false;
     const isFullOverlay: boolean = overlayScope === "full";
 
@@ -403,11 +481,12 @@ export function OmniGrid<T>({
         return {
             registry: slotComponentsRef.current,
             context: buildRenderContext,
+            controlRenderers: controlRenderersRef.current,
         };
     }
 
     const columnPresentationCacheRef = useRef<
-        Map<string, { revision: number; data: unknown[] | null; presentation: ResolvedColumnPresentation }>
+        Map<string, { revision: number; presentation: ResolvedColumnPresentation }>
     >(new Map());
 
     /**
@@ -579,13 +658,17 @@ export function OmniGrid<T>({
 
     const getColumnPresentation = (column: ColumnLeafDef<T>): ResolvedColumnPresentation => {
         const revision: number = grid.getRevision();
-        const processedData: T[] = grid.getProcessedData();
         const cached = columnPresentationCacheRef.current.get(column.id);
-        if (cached && cached.revision === revision && cached.data === processedData) {
+        // Cache by revision only: processedDataCache is invalidated exactly when
+        // revision changes, so a matching revision guarantees the same dataset
+        // and the same column values. Checking `data === processedData` is
+        // redundant and forces a full-data iteration on every call after a
+        // structural change (e.g. sort) — exactly when we need the cache most.
+        if (cached && cached.revision === revision) {
             return cached.presentation;
         }
-
-        const values: unknown[] = processedData.map((row: T): unknown => getCellValue(row, column));
+        performance.mark(`omnigrid.columnPresentation.start:${column.id}`);
+        const values: unknown[] = getColumnPresentationValues(column, () => grid.getProcessedData(), getCellValue);
         const params: ColumnStyleParams<T> = {
             column,
             values,
@@ -593,7 +676,13 @@ export function OmniGrid<T>({
             state: grid.getState(),
         };
         const presentation: ResolvedColumnPresentation = resolveColumnPresentation(column, params);
-        columnPresentationCacheRef.current.set(column.id, { revision, data: processedData, presentation });
+        columnPresentationCacheRef.current.set(column.id, { revision, presentation });
+        performance.mark(`omnigrid.columnPresentation.end:${column.id}`);
+        performance.measure(
+            `OmniGrid getColumnPresentation ${column.id}`,
+            `omnigrid.columnPresentation.start:${column.id}`,
+            `omnigrid.columnPresentation.end:${column.id}`,
+        );
         return presentation;
     };
 
@@ -799,7 +888,10 @@ export function OmniGrid<T>({
                     placeholder = info.column.valueFormatter(value);
                 } else {
                     const valueType: string = typeof value;
-                    placeholder = valueType === "string" || valueType === "number" || valueType === "boolean" ? String(value) : null;
+                    placeholder =
+                        valueType === "string" || valueType === "number" || valueType === "boolean"
+                            ? String(value)
+                            : null;
                 }
                 if (placeholder !== null && treeDataLeafIndent !== undefined) {
                     return `${"\u00a0".repeat(Math.ceil(treeDataLeafIndent / 4))}${placeholder}`;
@@ -1050,7 +1142,7 @@ export function OmniGrid<T>({
             const rangeIndex: number = rowIndex - viewportData.rowRange.start;
             const rowOffset: number | undefined = viewportData.rows[rangeIndex]?.offset;
             if (rowOffset === undefined) continue;
-            const offsetY: number = Math.round(rowOffset - layer.scrollTop);
+            const offsetY: number = rowOffset - layer.scrollTop;
             if (pane.getOffsetY() !== offsetY) pane.setOffsetY(offsetY);
         }
         layer.animationPositions = null;
@@ -1132,11 +1224,7 @@ export function OmniGrid<T>({
         if (columnGeometryKey !== columnGeometryKeyRef.current) {
             columnGeometryKeyRef.current = columnGeometryKey;
             const updateColumnWindow = (): void => {
-                const updateLayerColumns = (
-                    layer: RowLayerState<T>,
-                    geometryKey: string,
-                    isCentral: boolean,
-                ): void => {
+                const updateLayerColumns = (layer: RowLayerState<T>, geometryKey: string, isCentral: boolean): void => {
                     if (layer.windowKey === geometryKey) return;
                     layer.windowKey = geometryKey;
                     const isLeft: boolean = layer === layers.left;
@@ -1173,37 +1261,33 @@ export function OmniGrid<T>({
     };
     syncPoolRef.current = syncPool;
 
-    /**
-     * Measures viewport dimensions from the DOM and syncs them to the core.
-     * Called on mount and on ResizeObserver events.
-     *
-     * The available content width (clientWidth) already excludes the scrollbar
-     * width. When `scrollbar-gutter: stable` is active (modern browsers), the
-     * browser reserves scrollbar space permanently, so clientWidth is stable
-     * whether or not the scrollbar is visible. For browsers without support,
-     * the scroll handler re-measures when the scrollbar appears/disappears.
-     */
-    const syncScrollbarInsets = useCallback((element: HTMLDivElement): void => {
-        const right: number = Math.max(0, element.offsetWidth - element.clientWidth - element.clientLeft * 2);
-        const bottom: number = Math.max(0, element.offsetHeight - element.clientHeight - element.clientTop * 2);
+    const syncScrollbarInsets = useCallback((): void => {
+        const vertical: HTMLDivElement | null = viewportRef.current;
+        const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+        const right: number = vertical
+            ? Math.max(0, vertical.offsetWidth - vertical.clientWidth - vertical.clientLeft * 2)
+            : 0;
+        const bottom: number = horizontal
+            ? Math.max(0, horizontal.offsetHeight - horizontal.clientHeight - horizontal.clientTop * 2)
+            : 0;
         setScrollbarInsets((previous) =>
             previous.right === right && previous.bottom === bottom ? previous : { right, bottom },
         );
     }, []);
 
     const measureViewport = useCallback(() => {
-        const element = viewportRef.current;
-        if (!element) return;
-        syncScrollbarInsets(element);
-        const scrollbarWidth = element.offsetWidth - element.clientWidth;
-        scrollbarWidthRef.current = scrollbarWidth;
-        const width = element.clientWidth;
-        const height = element.clientHeight;
+        const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+        if (!horizontal) return;
+        const vertical: HTMLDivElement | null = viewportRef.current;
+        syncScrollbarInsets();
+        const scrollbarWidth: number = vertical?.offsetWidth ?? 0;
+        const width: number = horizontal.clientWidth - scrollbarWidth;
+        const height: number = horizontal.clientHeight;
         if (width === 0 || height <= headerHeight) {
             // Layout may not be computed yet on the first paint. Retry on the
             // next frame, but do not reveal a zero-height row layer.
             window.requestAnimationFrame(() => {
-                const current: HTMLDivElement | null = viewportRef.current;
+                const current: HTMLDivElement | null = horizontalViewportRef.current;
                 if (!current || current.clientWidth === 0 || current.clientHeight <= headerHeight) return;
                 measureViewport();
             });
@@ -1218,23 +1302,25 @@ export function OmniGrid<T>({
     }, [grid, headerHeight, syncScrollbarInsets, setIsViewportMeasured]);
 
     useEffect(() => {
-        const element = viewportRef.current;
-        if (!element) return;
+        const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+        const vertical: HTMLDivElement | null = viewportRef.current;
+        if (!horizontal || !vertical) return;
 
         const observer = new ResizeObserver(() => {
-            const element = viewportRef.current;
-            if (!element) return;
-            syncScrollbarInsets(element);
-            const scrollbarWidth = element.offsetWidth - element.clientWidth;
-            scrollbarWidthRef.current = scrollbarWidth;
-            const width = element.clientWidth;
-            const height = element.clientHeight;
+            const currentHorizontal: HTMLDivElement | null = horizontalViewportRef.current;
+            const currentVertical: HTMLDivElement | null = viewportRef.current;
+            if (!currentHorizontal || !currentVertical) return;
+            syncScrollbarInsets();
+            const scrollbarWidth: number = currentVertical.offsetWidth;
+            const width: number = currentHorizontal.clientWidth - scrollbarWidth;
+            const height: number = currentHorizontal.clientHeight;
             if (width === 0 || height <= headerHeight) return;
             grid.setViewport({ width, height });
             syncPoolRef.current?.(false);
             setIsViewportMeasured(true);
         });
-        observer.observe(element, { box: "content-box" });
+        observer.observe(horizontal, { box: "content-box" });
+        observer.observe(vertical, { box: "content-box" });
         measureViewport();
         return () => observer.disconnect();
     }, [grid, measureViewport, syncScrollbarInsets, setIsViewportMeasured]);
@@ -1248,7 +1334,7 @@ export function OmniGrid<T>({
     useLayoutEffect(() => {
         if (contentSizeKeyRef.current === contentSizeKey) return;
         contentSizeKeyRef.current = contentSizeKey;
-        if (viewportRef.current) syncScrollbarInsets(viewportRef.current);
+        syncScrollbarInsets();
     }, [contentSizeKey]);
 
     useLayoutEffect(() => {
@@ -1262,13 +1348,83 @@ export function OmniGrid<T>({
 
     useEffect(() => {
         const unsubscribe: () => void = grid.on("scrollTo", (position) => {
-            const element: HTMLDivElement | null = viewportRef.current;
-            if (!element) return;
-            element.scrollTop = position.scrollTop;
-            element.scrollLeft = position.scrollLeft;
+            const vertical: HTMLDivElement | null = viewportRef.current;
+            const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+            if (!vertical || !horizontal) return;
+            vertical.scrollTop = position.scrollTop;
+            horizontal.scrollLeft = position.scrollLeft;
         });
         return unsubscribe;
     }, [grid]);
+
+    useEffect(() => {
+        const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+        if (!horizontal) return;
+
+        const handleWheel = (event: WheelEvent): void => {
+            const vertical: HTMLDivElement | null = viewportRef.current;
+            if (!vertical || autoHeight || overlayScope) return;
+
+            const scale: number =
+                event.deltaMode === WheelEvent.DOM_DELTA_LINE
+                    ? rowHeight
+                    : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+                      ? vertical.clientHeight
+                      : 1;
+            const deltaY: number = event.deltaY * scale;
+            const nextScrollTop: number = Math.max(
+                0,
+                Math.min(vertical.scrollHeight - vertical.clientHeight, vertical.scrollTop + deltaY),
+            );
+            if (nextScrollTop === vertical.scrollTop) return;
+
+            vertical.scrollTop = nextScrollTop;
+            if (event.deltaX !== 0) horizontal.scrollLeft += event.deltaX * scale;
+            event.preventDefault();
+        };
+        const handleTouchStart = (event: TouchEvent): void => {
+            const vertical: HTMLDivElement | null = viewportRef.current;
+            const touch: Touch | undefined = event.touches[0];
+            if (!vertical || !touch) return;
+            touchScrollStartRef.current = {
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+                scrollTop: vertical.scrollTop,
+            };
+        };
+        const handleTouchMove = (event: TouchEvent): void => {
+            const vertical: HTMLDivElement | null = viewportRef.current;
+            const touch: Touch | undefined = event.touches[0];
+            const start = touchScrollStartRef.current;
+            if (!vertical || !touch || !start || autoHeight || overlayScope) return;
+            const deltaY: number = start.clientY - touch.clientY;
+            const deltaX: number = start.clientX - touch.clientX;
+            if (Math.abs(deltaY) <= Math.abs(deltaX)) return;
+            const nextScrollTop: number = Math.max(
+                0,
+                Math.min(vertical.scrollHeight - vertical.clientHeight, start.scrollTop + deltaY),
+            );
+            if (nextScrollTop === vertical.scrollTop) return;
+            vertical.scrollTop = nextScrollTop;
+            if (event.cancelable) event.preventDefault();
+        };
+        const clearTouchStart = (): void => {
+            touchScrollStartRef.current = null;
+        };
+
+        horizontal.addEventListener("wheel", handleWheel, { passive: false });
+        horizontal.addEventListener("touchstart", handleTouchStart, { passive: true });
+        horizontal.addEventListener("touchmove", handleTouchMove, { passive: false });
+        horizontal.addEventListener("touchend", clearTouchStart);
+        horizontal.addEventListener("touchcancel", clearTouchStart);
+        return () => {
+            horizontal.removeEventListener("wheel", handleWheel);
+            horizontal.removeEventListener("touchstart", handleTouchStart);
+            horizontal.removeEventListener("touchmove", handleTouchMove);
+            horizontal.removeEventListener("touchend", clearTouchStart);
+            horizontal.removeEventListener("touchcancel", clearTouchStart);
+        };
+    }, [autoHeight, overlayScope, rowHeight]);
 
     useEffect(() => {
         const unsubscribe: () => void = grid.on("cellsRefresh", ({ columnIds }) => {
@@ -1352,21 +1508,24 @@ export function OmniGrid<T>({
         syncPoolRef.current?.(true);
     };
 
-    const handleScroll = (event: UIEvent<HTMLDivElement>): void => {
-        const element: HTMLDivElement = event.currentTarget;
+    const handleScroll = (_event: UIEvent<HTMLDivElement>): void => {
+        const vertical: HTMLDivElement | null = viewportRef.current;
+        const horizontal: HTMLDivElement | null = horizontalViewportRef.current;
+        if (!vertical || !horizontal) return;
         const frame: typeof scrollFrameRef.current = scrollFrameRef.current;
-        frame.top = element.scrollTop;
-        frame.left = element.scrollLeft;
+        frame.top = vertical.scrollTop;
+        frame.left = horizontal.scrollLeft;
         const now: number = performance.now();
         const previousSample: typeof scrollSampleRef.current = scrollSampleRef.current;
         const elapsed: number = Math.max(1, now - previousSample.time);
-        const velocity: number = Math.max(
-            Math.abs(element.scrollTop - previousSample.top),
-            Math.abs(element.scrollLeft - previousSample.left),
-        ) / elapsed;
+        const velocity: number =
+            Math.max(
+                Math.abs(vertical.scrollTop - previousSample.top),
+                Math.abs(horizontal.scrollLeft - previousSample.left),
+            ) / elapsed;
         const enteredFastScroll: boolean =
             velocity >= FAST_SCROLL_VELOCITY && previousSample.velocity < FAST_SCROLL_VELOCITY;
-        scrollSampleRef.current = { top: element.scrollTop, left: element.scrollLeft, time: now, velocity };
+        scrollSampleRef.current = { top: vertical.scrollTop, left: horizontal.scrollLeft, time: now, velocity };
         lastScrollTimeRef.current = now;
         if (options.animateRows) {
             for (const layer of [layers.left, layers.central, layers.right]) {
@@ -1382,15 +1541,17 @@ export function OmniGrid<T>({
 
         const scrollPosition: ReturnType<typeof grid.getScrollPosition> = grid.getScrollPosition();
         const largeVerticalJump: boolean =
-            element.clientHeight > 0 && Math.abs(element.scrollTop - scrollPosition.scrollTop) >= element.clientHeight;
+            vertical.clientHeight > 0 &&
+            Math.abs(vertical.scrollTop - scrollPosition.scrollTop) >= vertical.clientHeight;
         const largeHorizontalJump: boolean =
-            element.clientWidth > 0 && Math.abs(element.scrollLeft - scrollPosition.scrollLeft) >= element.clientWidth;
+            horizontal.clientWidth > 0 &&
+            Math.abs(horizontal.scrollLeft - scrollPosition.scrollLeft) >= horizontal.clientWidth;
         if (largeVerticalJump || largeHorizontalJump || enteredFastScroll) {
             if (frame.id) {
                 window.cancelAnimationFrame(frame.id);
                 frame.id = 0;
             }
-            syncScrollPosition(element.scrollTop, element.scrollLeft);
+            syncScrollPosition(vertical.scrollTop, horizontal.scrollLeft);
             return;
         }
 
@@ -1402,8 +1563,12 @@ export function OmniGrid<T>({
             // (e.g. releasing the mouse outside the scrollbar thumb). The rAF
             // always reflects the most recent scrollTop, even if the last
             // onScroll event was at a different intermediate position.
-            const element = viewportRef.current;
-            syncScrollPosition(element ? element.scrollTop : frame.top, element ? element.scrollLeft : frame.left);
+            const currentVertical: HTMLDivElement | null = viewportRef.current;
+            const currentHorizontal: HTMLDivElement | null = horizontalViewportRef.current;
+            syncScrollPosition(
+                currentVertical ? currentVertical.scrollTop : frame.top,
+                currentHorizontal ? currentHorizontal.scrollLeft : frame.left,
+            );
         });
     };
 
@@ -1534,8 +1699,11 @@ export function OmniGrid<T>({
     const hasPinnedLeft = pinnedLeftWidth > 0;
     const hasPinnedRight = pinnedRightWidth > 0;
     const hasPins = hasPinnedLeft || hasPinnedRight;
-    const centralWidth = hasPins ? `${scrollableWidth}px` : `max(100%, ${viewportData.totalWidth}px)`;
-    const rowTotalHeight = viewportData.totalHeight + headerHeight;
+    const centralWidth = hasPins
+        ? `${scrollableWidth}px`
+        : `max(calc(100% - ${verticalScrollbarWidth}px), ${viewportData.totalWidth}px)`;
+    const rowTotalHeight = viewportData.totalHeight;
+    const scrollableContentWidth = viewportData.totalWidth + verticalScrollbarWidth;
 
     // Horizontal overflow mode. The scroll container must only expose a
     // horizontal scrollbar when the content genuinely overflows it
@@ -1573,7 +1741,7 @@ export function OmniGrid<T>({
             const className: string = resolveHeaderClasses(item.column, headerParams, fullHeight);
             const customHeaderStyle: HeaderStyle = resolveHeaderStyle(item.column, headerParams);
 
-            const headerAlign: CellAlign | undefined = item.column.headerAlign;
+            const headerAlign: CellAlign | undefined = item.column.headerAlign ?? item.column.align;
             const headerJustify: string | undefined =
                 headerAlign === "center"
                     ? "center"
@@ -1602,7 +1770,7 @@ export function OmniGrid<T>({
                 display: "flex",
                 fontWeight: 600,
                 overflow: "hidden",
-                padding: "0 12px",
+                padding: `0 calc(12px * var(--omnigrid-scale, 1))`,
                 whiteSpace: "nowrap",
                 ...(customHeaderStyle as CSSProperties),
                 position: "absolute",
@@ -1734,12 +1902,9 @@ export function OmniGrid<T>({
                                     onClick={(event) => {
                                         event.stopPropagation();
                                         const rect: DOMRect = event.currentTarget.getBoundingClientRect();
-                                        const layoutRect: DOMRect =
-                                            layoutRef.current?.getBoundingClientRect() ??
-                                            ({ left: 0, top: 0, width: 0, height: 0 } as DOMRect);
                                         grid.requestFilterMenu(item.column.id, {
-                                            x: rect.left - layoutRect.left,
-                                            y: rect.top - layoutRect.top,
+                                            x: rect.left,
+                                            y: rect.top,
                                             width: rect.width,
                                             height: rect.height,
                                         });
@@ -1788,7 +1953,7 @@ export function OmniGrid<T>({
                 fontWeight: 600,
                 justifyContent: groupJustify,
                 overflow: "hidden",
-                padding: "0 12px",
+                padding: `0 calc(12px * var(--omnigrid-scale, 1))`,
                 whiteSpace: "nowrap",
                 ...(customGroupStyle as CSSProperties),
                 position: "absolute",
@@ -1856,9 +2021,8 @@ export function OmniGrid<T>({
         });
 
     /**
-     * Sticky header stack: `headerRowCount` group rows (one per depth) above the
-     * leaf header row. Each pane renders its own stack with the same geometry;
-     * without groups this is exactly the previous single header row.
+     * Header stack: `headerRowCount` group rows (one per depth) above the leaf
+     * header row. Each pane renders its own stack with the same geometry.
      */
     const renderHeader = (
         columns: PooledColumn<T>[],
@@ -1871,14 +2035,9 @@ export function OmniGrid<T>({
             style={{
                 height: headerHeight,
                 overflow: "visible",
-                position: "sticky",
-                top: 0,
+                position: "relative",
                 zIndex: isPinned ? 4 : 2,
                 width,
-                // Force own compositing layer to fix Edge 1px sticky shift during scroll
-                transform: "translateZ(0)",
-                willChange: "transform",
-                backfaceVisibility: "hidden",
             }}
         >
             <div role="rowgroup">
@@ -1922,13 +2081,10 @@ export function OmniGrid<T>({
             ref={ref}
             data-pool-layer="true"
             style={{
-                // This sticky paint layer stays viewport-sized; the scrollable
-                // content wrapper provides the full height for the scrollbar.
                 height: autoHeight ? viewportData.totalHeight : Math.max(0, state.viewport.height - headerHeight),
                 left: 0,
                 overflow: "hidden",
-                position: "sticky",
-                top: headerHeight,
+                position: "relative",
                 visibility: isViewportMeasured ? undefined : "hidden",
                 width,
                 // Force own compositing layer to fix Edge 1px sticky shift during scroll
@@ -1940,151 +2096,258 @@ export function OmniGrid<T>({
     );
 
     return (
-        <div
-            className="omnigrid-layout"
-            ref={layoutRef}
-            style={{
-                ...gridStyle,
-                height: layoutHeight,
-                ...(sizingMode === "fill" ? { flex: "1 1 0", minHeight: 0 } : {}),
-                position: "relative",
-                ...(isFullOverlay ? { overflow: "hidden" } : {}),
-            }}
-        >
-            {renderSlot("top")}
-            <div className="omnigrid-layout-body">
-                {renderSlot("left")}
+        <OmnigridPortalProvider>
+            <div
+                className="omnigrid-root"
+                ref={handleRootRef}
+                style={rootStyle}
+            >
                 <div
-                    className="omnigrid-viewport-container"
+                    className="omnigrid-layout"
+                    ref={layoutRef}
                     style={{
-                        flex: "1 1 0",
-                        minHeight: 0,
-                        minWidth: 0,
+                        ...gridStyle,
+                        height: layoutHeight,
+                        ...(sizingMode === "fill" ? { flex: "1 1 0", minHeight: 0 } : {}),
                         position: "relative",
-                        width: "100%",
+                        ...(isFullOverlay ? { overflow: "hidden" } : {}),
                     }}
                 >
-                    <div
-                        ref={viewportRef}
-                        className={viewportClassName}
-                        onScroll={handleScroll}
-                        style={{
-                            ...viewportStyle,
-                            flex: "1 1 0",
-                            height: autoHeight ? measuredHeight : "100%",
-                            minHeight: minViewportHeight,
-                            minWidth: 0,
-                            overflowX: overlayBlocksHorizontalScroll
-                                ? "hidden"
-                                : needsHorizontalScroll
-                                  ? "auto"
-                                  : "hidden",
-                            overflowY: overlayScope || autoHeight ? "hidden" : "auto",
-                            position: "relative",
-                            scrollbarGutter: verticalScrollbarGutter,
-                            width: "100%",
-                        }}
-                    >
+                    {renderSlot("top")}
+                    <div className="omnigrid-layout-body">
+                        {renderSlot("left")}
                         <div
-                            ref={contentRef}
+                            className="omnigrid-viewport-container"
                             style={{
-                                display: "flex",
-                                height: rowTotalHeight,
+                                flex: "1 1 0",
+                                minHeight: 0,
+                                minWidth: 0,
                                 position: "relative",
-                                width: `max(100%, ${viewportData.totalWidth}px)`,
+                                width: "100%",
                             }}
                         >
-                            {hasPinnedLeft && (
-                                <div
-                                    className="omnigrid-pinned omnigrid-pinned-left"
-                                    style={{
-                                        height: "100%",
-                                        left: 0,
-                                        position: "sticky",
-                                        top: 0,
-                                        width: `${pinnedLeftWidth}px`,
-                                        zIndex: 3,
-                                    }}
-                                >
-                                    {renderHeader(viewportData.pinnedLeftColumns, 0, `${pinnedLeftWidth}px`, true)}
-                                    {renderRowsLayer(pinnedLeftRowsLayerRef, `${pinnedLeftWidth}px`)}
-                                </div>
-                            )}
                             <div
-                                className="omnigrid-scrollable"
+                                ref={horizontalViewportRef}
+                                data-horizontal-scroll-viewport="true"
+                                className={viewportClassName}
+                                onScroll={handleScroll}
                                 style={{
-                                    flex: hasPins ? `1 0 ${scrollableWidth}px` : "1 1 auto",
+                                    ...viewportStyle,
+                                    flex: "1 1 0",
+                                    height: autoHeight ? measuredHeight : "100%",
+                                    minHeight: minViewportHeight,
                                     minWidth: 0,
+                                    overflowX: overlayBlocksHorizontalScroll
+                                        ? "hidden"
+                                        : needsHorizontalScroll
+                                          ? "auto"
+                                          : "hidden",
+                                    overflowY: "hidden",
                                     position: "relative",
-                                    width: centralWidth,
-                                    zIndex: 1,
+                                    scrollbarGutter: "auto",
+                                    touchAction: "pan-x",
+                                    width: "100%",
                                 }}
                             >
-                                {renderHeader(viewportData.columns, pinnedLeftWidth, "100%", false)}
-                                {renderRowsLayer(rowsLayerRef, "100%")}
-                            </div>
-                            {hasPinnedRight && (
                                 <div
-                                    className="omnigrid-pinned omnigrid-pinned-right"
+                                    className="omnigrid-header-viewport"
                                     style={{
-                                        height: "100%",
-                                        position: "sticky",
-                                        right: 0,
-                                        top: 0,
-                                        width: `${pinnedRightWidth}px`,
-                                        zIndex: 3,
+                                        display: "flex",
+                                        height: headerHeight,
+                                        overflow: "visible",
+                                        position: "relative",
+                                        width: `max(100%, ${scrollableContentWidth}px)`,
+                                        zIndex: 4,
                                     }}
                                 >
-                                    {renderHeader(
-                                        viewportData.pinnedRightColumns,
-                                        pinnedLeftWidth + scrollableWidth,
-                                        `${pinnedRightWidth}px`,
-                                        true,
+                                    {hasPinnedLeft && (
+                                        <div
+                                            className="omnigrid-pinned omnigrid-pinned-left"
+                                            style={{
+                                                height: "100%",
+                                                left: 0,
+                                                position: "sticky",
+                                                top: 0,
+                                                width: `${pinnedLeftWidth}px`,
+                                                zIndex: 3,
+                                            }}
+                                        >
+                                            {renderHeader(
+                                                viewportData.pinnedLeftColumns,
+                                                0,
+                                                `${pinnedLeftWidth}px`,
+                                                true,
+                                            )}
+                                        </div>
                                     )}
-                                    {renderRowsLayer(pinnedRightRowsLayerRef, `${pinnedRightWidth}px`)}
+                                    <div
+                                        className="omnigrid-scrollable"
+                                        style={{
+                                            flex: hasPins ? `1 0 ${scrollableWidth}px` : "1 1 auto",
+                                            minWidth: 0,
+                                            position: "relative",
+                                            width: centralWidth,
+                                            zIndex: 1,
+                                        }}
+                                    >
+                                        {renderHeader(viewportData.columns, pinnedLeftWidth, "100%", false)}
+                                    </div>
+                                    {hasPinnedRight && (
+                                        <div
+                                            className="omnigrid-pinned omnigrid-pinned-right"
+                                            style={{
+                                                height: "100%",
+                                                position: "sticky",
+                                                right: verticalScrollbarWidth,
+                                                top: 0,
+                                                width: `${pinnedRightWidth}px`,
+                                                zIndex: 3,
+                                            }}
+                                        >
+                                            {renderHeader(
+                                                viewportData.pinnedRightColumns,
+                                                pinnedLeftWidth + scrollableWidth,
+                                                `${pinnedRightWidth}px`,
+                                                true,
+                                            )}
+                                        </div>
+                                    )}
+                                    <div
+                                        aria-hidden="true"
+                                        className="omnigrid-header-scrollbar-cap"
+                                        style={{
+                                            background: "var(--omnigrid-header-background)",
+                                            borderBottom: "1px solid var(--omnigrid-header-border)",
+                                            flex: `0 0 ${verticalScrollbarWidth}px`,
+                                        }}
+                                    />
+                                </div>
+                                <div
+                                    ref={contentRef}
+                                    data-row-content="true"
+                                    style={{
+                                        display: "flex",
+                                        height: autoHeight
+                                            ? rowTotalHeight
+                                            : Math.max(0, state.viewport.height - headerHeight),
+                                        position: "relative",
+                                        width: `max(100%, ${scrollableContentWidth}px)`,
+                                    }}
+                                >
+                                    {hasPinnedLeft && (
+                                        <div
+                                            className="omnigrid-pinned omnigrid-pinned-left"
+                                            style={{
+                                                height: "100%",
+                                                left: 0,
+                                                position: "sticky",
+                                                top: 0,
+                                                width: `${pinnedLeftWidth}px`,
+                                                zIndex: 3,
+                                            }}
+                                        >
+                                            {renderRowsLayer(pinnedLeftRowsLayerRef, `${pinnedLeftWidth}px`)}
+                                        </div>
+                                    )}
+                                    <div
+                                        className="omnigrid-scrollable"
+                                        style={{
+                                            flex: hasPins ? `1 0 ${scrollableWidth}px` : "1 1 auto",
+                                            minWidth: 0,
+                                            position: "relative",
+                                            width: centralWidth,
+                                            zIndex: 1,
+                                        }}
+                                    >
+                                        {renderRowsLayer(rowsLayerRef, "100%")}
+                                    </div>
+                                    {hasPinnedRight && (
+                                        <div
+                                            className="omnigrid-pinned omnigrid-pinned-right"
+                                            style={{
+                                                height: "100%",
+                                                position: "sticky",
+                                                right: verticalScrollbarWidth,
+                                                top: 0,
+                                                width: `${pinnedRightWidth}px`,
+                                                zIndex: 3,
+                                            }}
+                                        >
+                                            {renderRowsLayer(pinnedRightRowsLayerRef, `${pinnedRightWidth}px`)}
+                                        </div>
+                                    )}
+                                    <div
+                                        ref={viewportRef}
+                                        data-scroll-viewport="true"
+                                        data-vertical-scroll-viewport="true"
+                                        className="omnigrid-vertical-scrollport"
+                                        onScroll={handleScroll}
+                                        style={{
+                                            flex: `0 0 ${verticalScrollbarWidth}px`,
+                                            height: autoHeight
+                                                ? rowTotalHeight
+                                                : Math.max(0, state.viewport.height - headerHeight),
+                                            overflowX: "hidden",
+                                            overflowY: verticalScrollbarWidth > 0 ? "auto" : "hidden",
+                                            position: "sticky",
+                                            right: 0,
+                                            scrollbarGutter: "auto",
+                                            visibility: isViewportMeasured ? undefined : "hidden",
+                                            zIndex: 5,
+                                        }}
+                                    >
+                                        <div
+                                            ref={verticalContentRef}
+                                            aria-hidden="true"
+                                            style={{ height: rowTotalHeight, width: 1 }}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                            {renderBodySlot("bodyTop")}
+                            {renderBodySlot("bodyBottom")}
+                            {overlayState.type && overlayScope === "bodyOnly" && (
+                                <div
+                                    className="omnigrid-overlay omnigrid-overlay-body"
+                                    role="status"
+                                    style={{
+                                        bottom: 0,
+                                        left: 0,
+                                        pointerEvents: "auto",
+                                        position: "absolute",
+                                        right: 0,
+                                        top: headerHeight,
+                                        width: "100%",
+                                        zIndex: 4,
+                                    }}
+                                >
+                                    {renderOverlayContent(overlayState)}
                                 </div>
                             )}
                         </div>
+                        {renderSlot("right")}
                     </div>
-                    {renderBodySlot("bodyTop")}
-                    {renderBodySlot("bodyBottom")}
-                    {overlayState.type && overlayScope === "bodyOnly" && (
+                    {renderSlot("bottom")}
+                    <PopupHost
+                        grid={grid}
+                        controlRenderers={controlRenderersRef.current}
+                    />
+                    <CellTooltipLayer
+                        viewportRef={rootElementRef}
+                        renderer={cellTooltipRenderer}
+                        className={cellTooltipClassName}
+                        resolveCellTooltip={(columnId) => columnTooltipOptions.get(columnId)}
+                    />
+                    {overlayState.type && isFullOverlay && (
                         <div
-                            className="omnigrid-overlay omnigrid-overlay-body"
+                            className="omnigrid-overlay omnigrid-overlay-full"
                             role="status"
-                            style={{
-                                bottom: 0,
-                                left: 0,
-                                pointerEvents: "auto",
-                                position: "absolute",
-                                right: 0,
-                                top: headerHeight,
-                                width: "100%",
-                                zIndex: 4,
-                            }}
                         >
                             {renderOverlayContent(overlayState)}
                         </div>
                     )}
                 </div>
-                {renderSlot("right")}
             </div>
-            {renderSlot("bottom")}
-            <PopupHost grid={grid} />
-            <CellTooltipLayer
-                viewportRef={viewportRef}
-                renderer={cellTooltipRenderer}
-                className={cellTooltipClassName}
-                resolveCellTooltip={(columnId) => columnTooltipOptions.get(columnId)}
-            />
-            {overlayState.type && isFullOverlay && (
-                <div
-                    className="omnigrid-overlay omnigrid-overlay-full"
-                    role="status"
-                >
-                    {renderOverlayContent(overlayState)}
-                </div>
-            )}
-        </div>
+        </OmnigridPortalProvider>
     );
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Grid } from "@omnigrid/core";
-import type { ColumnDef, SlotMount, SlotRenderContext, UIInputControl } from "@omnigrid/core";
+import type { ColumnDef, SlotMount, SlotRenderContext, UIControlDescriptor } from "@omnigrid/core";
 import { QuickFilterPlugin } from "./index";
 
 interface Person {
@@ -50,12 +50,14 @@ describe("QuickFilterPlugin", () => {
         expect(mounts[0].id).toBe("omnigrid-quick-filter");
 
         const context: SlotRenderContext<Person> = { api: grid, state: grid.getState(), slot: "top" };
-        const descriptor = (typeof mounts[0].content === "function" ? mounts[0].content(context) : mounts[0].content) as UIInputControl;
+        const descriptor = (typeof mounts[0].content === "function" ? mounts[0].content(context) : mounts[0].content) as UIControlDescriptor;
 
         expect(descriptor.id).toBe("omnigrid-quick-filter-input");
-        expect(descriptor.type).toBe("text");
-        expect(descriptor.debounceMs).toBe(150);
-        expect(descriptor.value).toBe("");
+        expect(descriptor.type).toBe("group");
+        const field = (descriptor.children ?? []).find((c) => c.type === "text");
+        expect(field).toBeDefined();
+        expect((field as { debounceMs?: number }).debounceMs).toBe(150);
+        expect((field as { value?: string }).value).toBe("");
     });
 
     it("mounts to the bottom/down slot when configured", () => {
@@ -153,8 +155,9 @@ describe("QuickFilterPlugin", () => {
         grid.setQuickFilter("Diana");
         expect(plugin.getQuery()).toBe("Diana");
 
-        const descriptor: UIInputControl = plugin.describe();
-        expect(descriptor.value).toBe("Diana");
+        const descriptor: UIControlDescriptor = plugin.describe();
+        const field = (descriptor.children ?? []).find((c) => c.type === "text");
+        expect((field as { value?: string }).value).toBe("Diana");
     });
 
     it("provides static parsing and matching methods", () => {

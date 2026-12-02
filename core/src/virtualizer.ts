@@ -269,6 +269,20 @@ export class Virtualizer<T> {
         return this.heights;
     }
 
+    /**
+     * Updates the base row height used for fixed-height grids and invalidates
+     * the memoized row range (its cache key does not include the row height).
+     * @api
+     */
+    public setBaseRowHeight(height: number): void {
+        if (!Number.isFinite(height) || height <= 0) return;
+        const rounded: number = Math.round(height);
+        if (this.options.rowHeight === rounded) return;
+        this.options.rowHeight = rounded;
+        this.lastScrollTop = null;
+        this.lastRowRange = null;
+    }
+
     /** Estimated height used for rows without a measurement. @api */
     public get estimatedRowHeight(): number {
         return this.options.estimatedRowHeight ?? this.options.rowHeight;

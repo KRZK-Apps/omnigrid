@@ -47,6 +47,8 @@ export interface SelectionPluginOptions<T> {
     selectionColumnId?: string;
     /** Width in pixels of the automatically inserted checkbox column. @default 36 */
     selectionColumnWidth?: number;
+    /** UI scale factor applied to the selection column width. @default 1 */
+    scale?: number;
 }
 
 /** Selected row identifiers and their corresponding row data. */

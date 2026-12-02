@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cloneElement, createElement, Fragment, isValidElement } from "react";
+import { Fragment, cloneElement, createElement, isValidElement } from "react";
 
 import type { CheckboxControl, SlotNodeContent, SlotRenderContext } from "@omnigrid/core";
 
@@ -20,7 +20,9 @@ export function isSlotNodeContent<T>(value: unknown): value is SlotNodeContent<T
     return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "node";
 }
 
-export function isSlotComponentContent(value: unknown): value is { type: "component"; kind: string; payload?: unknown } {
+export function isSlotComponentContent(
+    value: unknown,
+): value is { type: "component"; kind: string; payload?: unknown } {
     return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "component";
 }
 
@@ -73,9 +75,26 @@ const SLOT_NODE_ATTRS: Record<string, string> = {
     readonly: "readOnly",
 };
 
-const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const VOID_TAGS = new Set([
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+]);
 
-function parseStyleAttribute(rawValue: string | number | boolean | undefined): Record<string, string | number> | undefined {
+function parseStyleAttribute(
+    rawValue: string | number | boolean | undefined,
+): Record<string, string | number> | undefined {
     if (rawValue === undefined || rawValue === null || typeof rawValue === "boolean") return undefined;
     const value = String(rawValue).trim();
     if (!value) return undefined;
@@ -98,7 +117,7 @@ function parseStyleAttribute(rawValue: string | number | boolean | undefined): R
     return Object.keys(style).length ? style : undefined;
 }
 
-function slotNodeToReact<T>(node: SlotNodeContent<T>, bridge: ContentBridge<T>): ReactNode {
+export function slotNodeToReact<T>(node: SlotNodeContent<T>, bridge: ContentBridge<T>): ReactNode {
     const context = bridge.context();
     const props: Record<string, unknown> = {};
 
@@ -146,7 +165,9 @@ function slotNodeToReact<T>(node: SlotNodeContent<T>, bridge: ContentBridge<T>):
 
     const children = (node.children ?? []).map((child, index) => {
         const rendered = contentToReactNode(child, bridge);
-        return isValidElement(rendered) ? cloneElement(rendered, { key: index }) : createElement(Fragment, { key: index }, rendered);
+        return isValidElement(rendered)
+            ? cloneElement(rendered, { key: index })
+            : createElement(Fragment, { key: index }, rendered);
     });
     return createElement(node.tag, props, children);
 }
@@ -180,7 +201,8 @@ export function contentToReactNode<T>(content: unknown, bridge: ContentBridge<T>
     if (content == null) return null;
     if (typeof content === "string" || typeof content === "number" || typeof content === "boolean") return content;
     if (isCheckboxControl(content)) return renderCheckboxControl(content);
-    if (isUIControlDescriptor(content)) return renderControl(content, createIconResolver(bridge));
+    if (isUIControlDescriptor(content))
+        return renderControl(content, createIconResolver(bridge), bridge.controlRenderers);
     if (isSlotNodeContent<T>(content)) return slotNodeToReact(content, bridge);
     if (isSlotComponentContent(content)) {
         const renderer = bridge.registry[content.kind];

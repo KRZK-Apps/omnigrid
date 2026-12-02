@@ -43,7 +43,17 @@ const columns: ColumnDef<Row>[] = [{ id: "name", field: "name", header: "Name", 
 const rows: Row[] = [{ name: "Alice" }, { name: "Bob" }];
 
 function control(grid: Grid<any>, id: string): UIControlDescriptor {
-    return grid.getPopup()!.controls.find((item) => item.id === id)!;
+    const findControl = (items: UIControlDescriptor[]): UIControlDescriptor | undefined => {
+        for (const item of items) {
+            if (item.id === id) return item;
+            if (item.type === "group" && item.children) {
+                const found = findControl(item.children);
+                if (found) return found;
+            }
+        }
+        return undefined;
+    };
+    return findControl(grid.getPopup()!.controls)!;
 }
 
 describe("ColumnFilterPlugin", () => {
@@ -53,15 +63,15 @@ describe("ColumnFilterPlugin", () => {
         plugin.openColumnFilter("name", { x: 1, y: 2 });
         expect(grid.getPopup()?.title).toBeUndefined();
 
-        (control(grid, "value") as UIInputControl).onChange("bo");
+        (control(grid, "value-field") as UIInputControl).onChange("bo");
         expect(grid.getFilterModel()).toEqual({ name: { conditions: [{ operator: "contains", value: "bo" }] } });
         expect(grid.getProcessedData()).toEqual([{ name: "Bob" }]);
-        expect((control(grid, "value") as UIInputControl).value).toBe("bo");
+        expect((control(grid, "value-field") as UIInputControl).value).toBe("bo");
 
-        (control(grid, "operator") as UISelectControl).onChange("startsWith");
+        (control(grid, "operator-field") as UISelectControl).onChange("startsWith");
         expect(grid.getFilterModel().name.conditions[0].operator).toBe("startsWith");
 
-        (control(grid, "value") as UIInputControl).onChange("");
+        (control(grid, "value-field") as UIInputControl).onChange("");
         expect(grid.getFilterModel()).toEqual({});
     });
 
@@ -69,9 +79,9 @@ describe("ColumnFilterPlugin", () => {
         const plugin = new ColumnFilterPlugin<Row>();
         const grid = new Grid<Row>({ columns, data: rows, plugins: [plugin] });
         plugin.openColumnFilter("name");
-        (control(grid, "operator") as UISelectControl).onChange("equals");
+        (control(grid, "operator-field") as UISelectControl).onChange("equals");
         expect(grid.getFilterModel()).toEqual({});
-        expect((control(grid, "operator") as UISelectControl).value).toBe("equals");
+        expect((control(grid, "operator-field") as UISelectControl).value).toBe("equals");
     });
 
     it("closes its popup on unregister", () => {
@@ -91,12 +101,12 @@ describe("ColumnFilterPlugin", () => {
         plugin.openColumnFilter("id");
         expect(grid.getPopup()?.controls.length).toBeGreaterThan(0);
 
-        const opSelect = control(grid, "operator") as UISelectControl;
+        const opSelect = control(grid, "operator-field") as UISelectControl;
         expect(opSelect.value).toBe("equals");
 
         opSelect.onChange("inRange");
-        const fromInput = control(grid, "value") as UIInputControl;
-        const toInput = control(grid, "valueTo") as UIInputControl;
+        const fromInput = control(grid, "value-field") as UIInputControl;
+        const toInput = control(grid, "valueTo-field") as UIInputControl;
         expect(fromInput.type).toBe("number");
         expect(toInput.type).toBe("number");
 
@@ -111,7 +121,7 @@ describe("ColumnFilterPlugin", () => {
         const grid = new Grid<ItemRow>({ columns: itemColumns, data: sampleRows, plugins: [plugin] });
 
         plugin.openColumnFilter("active");
-        const boolSelect = control(grid, "boolean-select") as UISelectControl;
+        const boolSelect = control(grid, "boolean-field") as UISelectControl;
         expect(boolSelect.value).toBe("all");
 
         boolSelect.onChange("true");
@@ -131,7 +141,7 @@ describe("ColumnFilterPlugin", () => {
         const grid = new Grid<ItemRow>({ columns: itemColumns, data: sampleRows, plugins: [plugin] });
 
         plugin.openColumnFilter("category");
-        const multi = control(grid, "multi-select") as UIMultiSelectControl;
+        const multi = control(grid, "multi-select-field") as UIMultiSelectControl;
         expect(multi.options.length).toBe(2);
 
         multi.onChange(["Food"]);

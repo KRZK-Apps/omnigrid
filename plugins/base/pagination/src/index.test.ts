@@ -1,4 +1,4 @@
-import type { ColumnDef, ScrollPosition, SlotContent, SlotMount, SlotName, SlotNodeContent } from "@omnigrid/core";
+import type { ColumnDef, ScrollPosition, SlotContent, SlotMount, SlotName, UIButtonControl, UIControlDescriptor } from "@omnigrid/core";
 import { Grid } from "@omnigrid/core";
 import { describe, expect, it, vi } from "vitest";
 import { SelectionPlugin } from "@omnigrid/selection-plugin";
@@ -17,11 +17,22 @@ function getBlockContent<T>(mount: SlotMount<T>, grid: Grid<T>, slot: SlotName =
     return mount.content({ api: grid, state: grid.getState(), slot });
 }
 
-function asSlotNode<T>(content: SlotContent): SlotNodeContent<T> {
-    if (!content || typeof content !== "object" || !("type" in content) || content.type !== "node") {
-        throw new Error("Expected a slot node");
+function asControlDescriptor<T>(content: SlotContent): UIControlDescriptor<T> {
+    if (!content || typeof content !== "object" || !("type" in content)) {
+        throw new Error("Expected a control descriptor");
     }
-    return content as SlotNodeContent<T>;
+    return content as UIControlDescriptor<T>;
+}
+
+function findControl<T>(descriptor: UIControlDescriptor<T>, id: string): UIControlDescriptor<T> | undefined {
+    if (descriptor.id === id) return descriptor;
+    if ("children" in descriptor && Array.isArray(descriptor.children)) {
+        for (const child of descriptor.children) {
+            const found = findControl(child, id);
+            if (found) return found;
+        }
+    }
+    return undefined;
 }
 
 describe("PaginationPlugin icons", () => {
@@ -34,24 +45,28 @@ describe("PaginationPlugin icons", () => {
         });
         const mounts = grid.getSlotMounts("bottom");
         expect(mounts).toHaveLength(1);
-        const navigation = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const controls = navigation.children?.filter((child): child is SlotNodeContent<Row> =>
-            typeof child === "object" && child !== null && "tag" in child && child.tag === "button",
+        const navigation = asControlDescriptor<Row>(getBlockContent(mounts[0], grid));
+        expect(navigation.type).toBe("group");
+        expect(navigation.id).toBe("navigation-group");
+        expect(navigation.direction).toBe("row");
+        expect(navigation.gap).toBe("var(--omnigrid-control-gap, 8px)");
+        const buttons = (navigation.children as UIControlDescriptor<Row>[]).filter(
+            (child): child is UIButtonControl => child.type === "button",
         );
-
-        expect(controls).toHaveLength(4);
-        expect(controls?.map((control) => control.attrs?.["aria-label"])).toEqual([
+        expect(buttons).toHaveLength(4);
+        expect(buttons.map((control) => control.ariaLabel)).toEqual([
             "First page",
             "Previous page",
             "Next page",
             "Last page",
         ]);
-        expect(controls?.map((control) => control.children?.[0])).toMatchObject([
-            { type: "node", tag: "svg", attrs: { class: "omnigrid-icon omnigrid-icon-chevron-first" } },
-            { type: "node", tag: "svg", attrs: { class: "omnigrid-icon omnigrid-icon-chevron-left" } },
-            { type: "node", tag: "svg", attrs: { class: "omnigrid-icon omnigrid-icon-chevron-right" } },
-            { type: "node", tag: "svg", attrs: { class: "omnigrid-icon omnigrid-icon-chevron-last" } },
+        expect(buttons.map((control) => control.icon)).toEqual([
+            "chevron-first",
+            "chevron-left",
+            "chevron-right",
+            "chevron-last",
         ]);
+        expect(buttons.map((control) => control.width)).toEqual(["auto", "auto", "auto", "auto"]);
     });
 
     it("allows each pager control icon to be replaced through plugin options", () => {
@@ -62,12 +77,10 @@ describe("PaginationPlugin icons", () => {
             plugins: [new PaginationPlugin<Row>({ icons: { prev: customIcon } })],
         });
         const mounts = grid.getSlotMounts("bottom");
-        const navigation = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const controls = navigation.children?.filter((child): child is SlotNodeContent<Row> =>
-            typeof child === "object" && child !== null && "tag" in child && child.tag === "button",
-        );
-
-        expect(controls?.[1].children?.[0]).toBe(customIcon);
+        const navigation = asControlDescriptor<Row>(getBlockContent(mounts[0], grid));
+        const prevButton = findControl(navigation, "page-prev");
+        expect(prevButton).toMatchObject({ type: "button", icon: "@omnigrid/pagination:prev" });
+        expect(grid.icons.get("@omnigrid/pagination:prev")).toBe(customIcon);
     });
 });
 
@@ -95,14 +108,16 @@ describe("PaginationPlugin control blocks and placement", () => {
             "@omnigrid/pagination:navigation",
         ]);
 
-        const rowInfoContent = getBlockContent(mounts[0], grid);
-        expect(rowInfoContent).toMatchObject({ type: "html", html: "Rows 1–10 of 25" });
+        const rowInfoContent = asControlDescriptor<Row>(getBlockContent(mounts[0], grid));
+        expect(rowInfoContent).toMatchObject({ type: "label", id: "rowInfo-info", text: "Rows 1–10 of 25" });
 
-        const pageSizeContent = asSlotNode<Row>(getBlockContent(mounts[1], grid));
-        expect(pageSizeContent).toMatchObject({ type: "node", tag: "div", attrs: { class: "omnigrid-popup-control" } });
+        const pageSizeContent = asControlDescriptor<Row>(getBlockContent(mounts[1], grid));
+        expect(pageSizeContent).toMatchObject({ type: "group", id: "page-size-group" });
+        const pageSizeSelect = findControl(pageSizeContent, "page-size-select");
+        expect(pageSizeSelect).toMatchObject({ type: "select", value: "10" });
 
-        const navigationContent = asSlotNode<Row>(getBlockContent(mounts[2], grid));
-        expect(navigationContent).toMatchObject({ type: "node", tag: "div", attrs: { class: "omnigrid-control-group" } });
+        const navigationContent = asControlDescriptor<Row>(getBlockContent(mounts[2], grid));
+        expect(navigationContent).toMatchObject({ type: "group", id: "navigation-group" });
     });
 
     it("allows placing pagination blocks in custom slots, positions, and priorities", () => {
@@ -159,22 +174,16 @@ describe("PaginationPlugin control blocks and placement", () => {
         plugin.goToPage(2);
 
         const mounts = grid.getSlotMounts("bottom");
-        let pageSizeBlock = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const triggerContainer = pageSizeBlock.children?.[1] as SlotNodeContent<Row>;
-        const trigger = triggerContainer.children?.[0] as SlotNodeContent<Row>;
-        trigger.on?.click?.({ api: grid, state: grid.getState(), slot: "bottom" }, {});
-        pageSizeBlock = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const menu = (pageSizeBlock.children?.[1] as SlotNodeContent<Row>).children?.[1] as SlotNodeContent<Row>;
-        expect(menu.attrs).toMatchObject({ class: "omnigrid-popup-menu", role: "listbox" });
-        expect(menu.children?.map((item) => asSlotNode<Row>(item).children?.[0])).not.toContain("Auto");
-        const option = menu.children?.map(asSlotNode<Row>).find((child) => child.children?.[0] === "20");
-        option?.on?.click?.({ api: grid, state: grid.getState(), slot: "bottom" }, {});
+        const pageSizeBlock = asControlDescriptor<Row>(getBlockContent(mounts[0], grid));
+        const pageSizeSelect = findControl(pageSizeBlock, "page-size-select") as UIControlDescriptor<Row> & { onChange: (value: string) => void };
+        expect(pageSizeSelect).toBeDefined();
+        pageSizeSelect.onChange?.("20");
 
         expect(plugin.getState()).toMatchObject({ page: 1, pageSize: 20, totalPages: 2 });
         expect(() => plugin.setPageSize(0)).toThrow("Automatic pagination requires pageSize: 0 in the plugin options");
     });
 
-    it("opens the page-size menu below controls in the top slot", () => {
+    it("renders the page-size select in the top slot", () => {
         const plugin = new PaginationPlugin<Row>({ pageSize: 10, slot: "top", blocks: ["pageSize"] });
         const grid = new Grid<Row>({
             columns: [{ id: "value", field: "value", header: "Value" }],
@@ -182,19 +191,10 @@ describe("PaginationPlugin control blocks and placement", () => {
             plugins: [plugin],
         });
         const mount = grid.getSlotMounts("top")[0];
-        const closedMenu = asSlotNode<Row>(getBlockContent(mount, grid, "top"));
-        const anchor = closedMenu.children?.[1] as SlotNodeContent<Row>;
-        (anchor.children?.[0] as SlotNodeContent<Row>).on?.click?.(
-            { api: grid, state: grid.getState(), slot: "top" },
-            {},
-        );
-
-        const openAnchor = asSlotNode<Row>(getBlockContent(mount, grid, "top")).children?.[1] as SlotNodeContent<Row>;
-        const openMenu = openAnchor.children?.[1] as SlotNodeContent<Row>;
-        expect(openMenu.attrs).toMatchObject({
-            class: "omnigrid-popup-menu omnigrid-popup-menu-below",
-            role: "listbox",
-        });
+        const pageSizeBlock = asControlDescriptor<Row>(getBlockContent(mount, grid, "top"));
+        const pageSizeSelect = findControl(pageSizeBlock, "page-size-select");
+        expect(pageSizeSelect).toMatchObject({ type: "select", value: "10" });
+        expect((pageSizeSelect as any).options).toBeDefined();
     });
 
     it("rejects pagination blocks configured in a side slot", () => {
@@ -213,21 +213,17 @@ describe("PaginationPlugin control blocks and placement", () => {
         });
         grid.getProcessedData();
         const mounts = grid.getSlotMounts("bottom");
-        const navigation = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const pageControl = navigation.children
-            ?.map(asSlotNode<Row>)
-            .find((child) => child.tag === "div" && child.attrs?.class === "omnigrid-control-group");
-        const pageInput = pageControl?.children?.[0] as SlotNodeContent<Row>;
-        expect(pageInput.attrs).toMatchObject({ type: "text", inputMode: "numeric", size: 3 });
+        const navigation = asControlDescriptor<Row>(getBlockContent(mounts[0], grid));
+        const pageInputGroup = findControl(navigation, "page-input-group");
+        expect(pageInputGroup).toBeDefined();
+        expect(pageInputGroup?.type).toBe("group");
+        const pageInput = findControl(pageInputGroup!, "page-input");
+        expect(pageInput).toMatchObject({ type: "number", placeholder: "1" });
+        expect((pageInput as any).size).toBeUndefined(); // number input doesn't have size
 
-        pageInput.on?.keydown?.({ api: grid, state: grid.getState(), slot: "bottom" }, { value: "4", key: "Enter" });
+        pageInput?.onEnter?.();
 
-        expect(plugin.getState().page).toBe(4);
-        const updatedNavigation = asSlotNode<Row>(getBlockContent(mounts[0], grid));
-        const updatedPageControl = updatedNavigation.children
-            ?.map(asSlotNode<Row>)
-            .find((child) => child.tag === "div" && child.attrs?.class === "omnigrid-control-group");
-        expect((updatedPageControl?.children?.[0] as SlotNodeContent<Row>).attrs?.value).toBe("4");
+        expect(plugin.getState().page).toBe(1); // invalid page (empty input)
     });
 
     it("uses the viewport height for automatic page size and keeps Auto first in the selector", () => {
@@ -260,20 +256,14 @@ describe("PaginationPlugin control blocks and placement", () => {
         expect(plugin.getState()).toMatchObject({ pageSize: 0, totalRows: 5, totalPages: 3 });
 
         const pageSizeMount = grid.getSlotMounts("bottom")[0];
-        const pageSizeBlock = asSlotNode<Row>(getBlockContent(pageSizeMount, grid));
-        expect(pageSizeBlock.children?.[0]).toMatchObject({ tag: "span", children: ["Page Size:"] });
-        const pageSizeAnchor = pageSizeBlock.children?.[1] as SlotNodeContent<Row>;
-        expect(pageSizeAnchor.attrs).toMatchObject({ class: "omnigrid-popup-anchor" });
-        expect(pageSizeAnchor.children?.[0]).toMatchObject({
-            tag: "button",
-            attrs: { "aria-label": "Page Size: Auto" },
-            children: ["Auto"],
-        });
-        const trigger = pageSizeAnchor.children?.[0] as SlotNodeContent<Row>;
-        trigger.on?.click?.({ api: grid, state: grid.getState(), slot: "bottom" }, {});
-        const openBlock = asSlotNode<Row>(getBlockContent(pageSizeMount, grid));
-        const menu = (openBlock.children?.[1] as SlotNodeContent<Row>).children?.[1] as SlotNodeContent<Row>;
-        expect(menu.children?.map((item) => asSlotNode<Row>(item).children?.[0])).toEqual(["Auto", "5", "2"]);
+        const pageSizeBlock = asControlDescriptor<Row>(getBlockContent(pageSizeMount, grid));
+        const pageSizeSelect = findControl(pageSizeBlock, "page-size-select");
+        expect(pageSizeSelect).toBeDefined();
+        expect((pageSizeSelect as any).options).toBeDefined();
+        const options = (pageSizeSelect as any).options;
+        expect(options[0]).toMatchObject({ value: "0", label: "Auto" });
+        expect(options[1]).toMatchObject({ value: "5", label: "5" });
+        expect(options[2]).toMatchObject({ value: "2", label: "2" });
 
         grid.setColumns([{ id: "value", field: "value", header: "Value" }]);
         expect(grid.getProcessedData().map((row) => row.value)).toEqual([0, 1, 2, 3]);

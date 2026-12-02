@@ -17,6 +17,7 @@ import type {
 import {
     resolveCellClasses,
     resolveCellStyle,
+    getColumnPresentationValues,
     resolveColumnPresentation,
     resolveGroupHeaderClasses,
     resolveGroupHeaderStyle,
@@ -33,6 +34,48 @@ interface TestRow {
 
 describe("Styling architecture", () => {
     describe("1. Column Data Body (ColumnLeafDef)", () => {
+        it("does not scan rows when a column has no dataset-dependent presentation", () => {
+            let dataReadCount: number = 0;
+            let valueReadCount: number = 0;
+
+            const values: unknown[] = getColumnPresentationValues(
+                { id: "id", field: "id" },
+                (): TestRow[] => {
+                    dataReadCount += 1;
+                    return testRows;
+                },
+                (row: TestRow): unknown => {
+                    valueReadCount += 1;
+                    return row.id;
+                },
+            );
+
+            expect(values).toEqual([]);
+            expect(dataReadCount).toBe(0);
+            expect(valueReadCount).toBe(0);
+        });
+
+        it("provides all row values to dataset-dependent column presentation", () => {
+            let dataReadCount: number = 0;
+            const column: ColumnLeafDef<TestRow> = {
+                id: "expenses",
+                field: "expenses",
+                getColumnStyle: (): ColumnStyle => ({}),
+            };
+
+            const values: unknown[] = getColumnPresentationValues(
+                column,
+                (): TestRow[] => {
+                    dataReadCount += 1;
+                    return testRows;
+                },
+                (row: TestRow): unknown => row.expenses,
+            );
+
+            expect(dataReadCount).toBe(1);
+            expect(values).toEqual([600000, 550000]);
+        });
+
         const dummyApi: GridApi<TestRow> = {} as GridApi<TestRow>;
         const dummyState: GridState<TestRow> = {} as GridState<TestRow>;
 

@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
 
 import type { ColumnDef } from "@omnigrid/core";
+import { describe, expect, it } from "vitest";
 
 import { OmniGrid } from "./OmniGrid.js";
 import type { GridProps } from "./types.js";
@@ -13,6 +13,19 @@ interface Row {
 
 const columns: ColumnDef<Row>[] = [];
 const data: Row[] = [];
+const groupedColumns: ColumnDef<Row>[] = [
+    {
+        id: "outer",
+        header: "Outer",
+        children: [
+            {
+                id: "inner",
+                header: "Inner",
+                children: [{ id: "id", field: "id", header: "ID" }],
+            },
+        ],
+    },
+];
 
 function renderGrid(props: GridProps<Row>): string {
     return renderToStaticMarkup(createElement(OmniGrid<Row>, props));
@@ -37,5 +50,28 @@ describe("OmniGrid sizing", () => {
 
         expect(html).not.toContain('class="omnigrid-layout" style="height:480px');
         expect(html).toContain("min-height:128px");
+    });
+});
+
+describe("OmniGrid scrolling", () => {
+    it("keeps header and rows in the shared horizontal viewport", () => {
+        const html: string = renderGrid({
+            columns: groupedColumns,
+            data: [{ id: "row" }],
+            height: 480,
+            rowHeight: 40,
+        });
+        const scrollerIndex: number = html.indexOf('data-horizontal-scroll-viewport="true"');
+        const headerIndex: number = html.indexOf('class="omnigrid-header');
+        const rowContentIndex: number = html.indexOf('data-row-content="true"');
+        const verticalScrollerIndex: number = html.indexOf('data-vertical-scroll-viewport="true"');
+
+        expect(headerIndex).toBeGreaterThanOrEqual(0);
+        expect(scrollerIndex).toBeLessThan(headerIndex);
+        expect(headerIndex).toBeLessThan(rowContentIndex);
+        expect(rowContentIndex).toBeLessThan(verticalScrollerIndex);
+        expect(html.match(/omnigrid-header-group-row/g)).toHaveLength(2);
+        expect(html).toContain("height:120px");
+        expect(html).toContain("overflow-y:auto");
     });
 });
