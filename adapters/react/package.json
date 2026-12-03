@@ -48,7 +48,8 @@
         "@omnigrid/column-filter-plugin": "*",
         "@omnigrid/quick-filter-plugin": "*",
         "@types/react": "^19.0.0",
-        "@types/react-dom": "^19.0.0"
+        "@types/react-dom": "^19.0.0",
+        "typescript": "^5.9.3"
     },
     "peerDependencies": {
         "react": ">=18",
