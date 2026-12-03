@@ -195,6 +195,7 @@ function createRowLayerState<T>(): RowLayerState<T> {
 export function OmniGrid<T>({
     className,
     style,
+    ariaLabel = "Data grid",
     height,
     sizingMode: sizingModeProp,
     slotComponents,
@@ -2080,6 +2081,7 @@ export function OmniGrid<T>({
         <div
             ref={ref}
             data-pool-layer="true"
+            role="rowgroup"
             style={{
                 height: autoHeight ? viewportData.totalHeight : Math.max(0, state.viewport.height - headerHeight),
                 left: 0,
@@ -2128,6 +2130,8 @@ export function OmniGrid<T>({
                         >
                             <div
                                 ref={horizontalViewportRef}
+                                role="table"
+                                aria-label={ariaLabel}
                                 data-horizontal-scroll-viewport="true"
                                 className={viewportClassName}
                                 onScroll={handleScroll}

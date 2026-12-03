@@ -75,3 +75,22 @@ describe("OmniGrid scrolling", () => {
         expect(html).toContain("overflow-y:auto");
     });
 });
+
+describe("OmniGrid accessibility", () => {
+    it("places header and body row groups in a named table", () => {
+        const html: string = renderGrid({
+            columns: groupedColumns,
+            data: [{ id: "row" }],
+            ariaLabel: "Example records",
+            height: 480,
+        });
+
+        const tableIndex: number = html.indexOf('<div role="table" aria-label="Example records"');
+        const headerRowGroupIndex: number = html.indexOf('<div role="rowgroup">', tableIndex);
+        const bodyRowGroupIndex: number = html.indexOf('data-pool-layer="true" role="rowgroup"', tableIndex);
+
+        expect(tableIndex).toBeGreaterThanOrEqual(0);
+        expect(headerRowGroupIndex).toBeGreaterThan(tableIndex);
+        expect(bodyRowGroupIndex).toBeGreaterThan(headerRowGroupIndex);
+    });
+});

@@ -110,6 +110,13 @@ interface GridPropsBase<T> extends Omit<ReactGridOptions<T>, "overlayComponents"
     className?: string;
     style?: import("react").CSSProperties;
     /**
+     * Accessible name applied to the grid's table.
+     *
+     * @api
+     * @default "Data grid"
+     */
+    ariaLabel?: string;
+    /**
      * Height behavior. Defaults to `fill`, unless `height` is provided without
      * an explicit mode, which selects `fixed`.
      *
