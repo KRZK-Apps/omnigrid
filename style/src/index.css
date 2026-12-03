@@ -7,6 +7,9 @@
    including popups and tooltips rendered outside the scrollable viewport —
    inherits the per-instance theme without leaking to other grids on the page. */
 .omnigrid-root {
+    border: 1px solid var(--omnigrid-grid-border, #ccc);
+    border-radius: var(--omnigrid-border-radius, 0px);
+    overflow: clip;
     position: relative;
     --omnigrid-control-size: 16px;
 }
@@ -231,14 +234,11 @@
 
 .omnigrid-layout {
     background: var(--omnigrid-grid-background);
-    border: 1px solid var(--omnigrid-grid-border);
     display: flex;
     flex-direction: column;
     min-width: 0;
     font-size: calc(1em * var(--omnigrid-scale, 1));
     color: var(--omnigrid-cell-color);
-    border-radius: var(--omnigrid-border-radius, 0px);
-    overflow: clip;
 }
 
 .omnigrid-layout-body {

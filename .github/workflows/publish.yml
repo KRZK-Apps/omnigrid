@@ -1,0 +1,89 @@
+name: Publish Package
+
+on:
+    workflow_dispatch:
+        inputs:
+            package:
+                description: "Package to publish"
+                type: choice
+                required: true
+                default: core
+                options:
+                    - core
+                    - react
+            tag:
+                description: "npm dist-tag (for example: latest, next)"
+                type: string
+                required: true
+                default: latest
+
+jobs:
+    publish-core:
+        if: ${{ inputs.package == 'core' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install core dependencies
+              working-directory: core
+              run: npm ci
+
+            - name: Test core
+              working-directory: core
+              run: npm test
+
+            - name: Build core
+              working-directory: core
+              run: npm run build
+
+            - name: Publish core
+              working-directory: core
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-react:
+        if: ${{ inputs.package == 'react' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install core dependencies and build
+              working-directory: core
+              run: |
+                  npm ci
+                  npm run build
+
+            - name: Install React adapter dependencies
+              working-directory: adapters/react
+              run: npm ci
+
+            - name: Test React adapter
+              working-directory: adapters/react
+              run: npm test
+
+            - name: Build React adapter
+              working-directory: adapters/react
+              run: npm run build
+
+            - name: Publish React adapter
+              working-directory: adapters/react
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
