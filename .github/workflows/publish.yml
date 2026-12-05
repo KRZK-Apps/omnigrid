@@ -11,6 +11,7 @@ on:
                 options:
                     - core
                     - react
+                    - style
             tag:
                 description: "npm dist-tag (for example: latest, next)"
                 type: string
@@ -84,6 +85,30 @@ jobs:
 
             - name: Publish React adapter
               working-directory: adapters/react
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-style:
+        if: ${{ inputs.package == 'style' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Build style
+              working-directory: style
+              run: npm run build
+
+            - name: Publish style
+              working-directory: style
               env:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"

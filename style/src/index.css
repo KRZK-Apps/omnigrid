@@ -182,7 +182,7 @@
     transition:
         opacity 120ms ease,
         background-color 120ms ease;
-    background: color-mix(in srgb, var(--omnigrid-column-resize-color, var(--omnigrid-accent)) 33%, transparent);
+    background: color-mix(in srgb, var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%, transparent);
 }
 
 .omnigrid-column-resize-handle-left {
@@ -191,7 +191,7 @@
 }
 
 .omnigrid-column-resize-handle::before {
-    background: var(--omnigrid-column-resize-color, var(--omnigrid-accent));
+    background: var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%));
     bottom: 0;
     content: "";
     display: block;
