@@ -455,6 +455,9 @@ export class PooledRowPane<T> {
         contentElement.style.textAlign = flushLayout ? cellInfo.column.align ?? "left" : "";
         contentElement.style.overflow = "hidden";
         if (cell.column?.wrapText) {
+            contentElement.style.alignSelf = "";
+            contentElement.style.flex = "";
+            contentElement.style.height = "";
             // Wrapping cell: the text breaks into several lines and the cell
             // grows with it. The theme owns the horizontal padding and the
             // alignment — only the text flow and the vertical padding of the
@@ -486,10 +489,14 @@ export class PooledRowPane<T> {
             cell.element.style.textOverflow = "ellipsis";
             cell.element.style.paddingBlock = flushLayout ? "0" : "";
             cell.element.style.alignItems = "";
+            contentElement.style.alignSelf = flushLayout ? "stretch" : "";
+            contentElement.style.display = flushLayout ? "flex" : "";
+            contentElement.style.flex = flushLayout ? "1 1 auto" : "";
+            contentElement.style.height = flushLayout ? "100%" : "";
             contentElement.style.whiteSpace = "nowrap";
             contentElement.style.wordBreak = "";
             contentElement.style.textOverflow = "ellipsis";
-            contentElement.style.display = "";
+            if (!flushLayout) contentElement.style.display = "";
             contentElement.style.removeProperty("-webkit-box-orient");
             contentElement.style.removeProperty("-webkit-line-clamp");
         }

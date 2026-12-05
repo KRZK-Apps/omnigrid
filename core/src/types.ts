@@ -492,10 +492,10 @@ export interface ColumnLeafDef<T> extends BaseColumnDef<T> {
     /** Aggregation function used when this column is inside a group. */
     aggFunc?: AggregationFunc<T> | string;
     /**
-     * Controls whether the cell keeps the theme's internal padding or removes it
-     * so custom content can fill the cell.
+     * Controls whether the cell keeps the theme's internal padding or lets
+     * custom content fill the cell.
      * - `"normal"` (default): preserves the theme padding.
-     * - `"flush"`: removes the cell padding.
+     * - `"flush"`: removes the cell padding and stretches custom content to fill the cell.
      * @default "normal"
      * @api
      */
