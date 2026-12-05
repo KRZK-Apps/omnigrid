@@ -2253,6 +2253,9 @@ export function OmniGrid<T>({
                                             background: "var(--omnigrid-header-background)",
                                             borderBottom: "1px solid var(--omnigrid-header-border)",
                                             flex: `0 0 ${verticalScrollbarWidth}px`,
+                                            position: "sticky",
+                                            right: 0,
+                                            zIndex: 4,
                                         }}
                                     />
                                 </div>
