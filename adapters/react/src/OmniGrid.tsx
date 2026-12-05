@@ -114,6 +114,7 @@ const SCROLL_IDLE_WINDOW = 150;
 /** Speed in pixels per millisecond at which scroll updates are committed synchronously. */
 const FAST_SCROLL_VELOCITY: number = 2;
 const DEFAULT_VERTICAL_SCROLLBAR_WIDTH: number = 16;
+const FILL_ZERO_HEIGHT_FALLBACK: number = 300;
 const COLUMN_DRAG_TYPE = "application/x-omnigrid-column";
 
 /**
@@ -303,6 +304,7 @@ export function OmniGrid<T>({
      *  the real DOM element. Before that the grid content is hidden so the
      *  user never sees flex columns collapsed to minWidth at width === 0. */
     const [isViewportMeasured, setIsViewportMeasured] = useState(false);
+    const [fillHeight, setFillHeight] = useState<number | null>(null);
 
     optionsRef.current = options;
     slotComponentsRef.current = slotComponents ?? {};
@@ -376,10 +378,38 @@ export function OmniGrid<T>({
     delete gridStyle.height;
     const layoutHeight: CSSProperties["height"] =
         sizingMode === "fixed" ? height : sizingMode === "fill" ? (styleHeight ?? "100%") : undefined;
+    useLayoutEffect(() => {
+        if (sizingMode !== "fill" || styleHeight !== undefined) return;
+        const root: HTMLDivElement | null = rootElementRef.current;
+        const parent: HTMLElement | null = root?.parentElement ?? null;
+        if (!parent) return;
+
+        const setParentHeight = (height: number): void => {
+            const nextHeight: number = height > 0 ? height : FILL_ZERO_HEIGHT_FALLBACK;
+            setFillHeight((current: number | null) => (current === nextHeight ? current : nextHeight));
+        };
+        const parentStyles: CSSStyleDeclaration = getComputedStyle(parent);
+        const paddingTop: number = Number.parseFloat(parentStyles.paddingTop) || 0;
+        const paddingBottom: number = Number.parseFloat(parentStyles.paddingBottom) || 0;
+        const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
+        const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
+        const layout: HTMLDivElement | null = layoutRef.current;
+        const hasParentHeight: boolean = (layout?.clientHeight ?? 0) > 0 || parentMinHeight > 0;
+        setParentHeight(hasParentHeight ? parentContentHeight : 0);
+
+        const observer: ResizeObserver = new ResizeObserver((entries: ResizeObserverEntry[]) => {
+            const parentEntry: ResizeObserverEntry | undefined = entries.find(
+                (entry: ResizeObserverEntry) => entry.target === parent,
+            );
+            if (parentEntry) setParentHeight(parentEntry.contentRect.height);
+        });
+        observer.observe(parent, { box: "content-box" });
+        return () => observer.disconnect();
+    }, [sizingMode, styleHeight]);
     const rootStyle: CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        height: layoutHeight,
+        height: sizingMode === "fill" && styleHeight === undefined ? (fillHeight ?? layoutHeight) : layoutHeight,
         minHeight: 0,
         ...(scale !== undefined ? { "--omnigrid-scale": String(scale) } : {}),
         ...(borderRadius !== undefined ? { "--omnigrid-border-radius": `${borderRadius}px` } : {}),

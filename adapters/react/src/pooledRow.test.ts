@@ -478,6 +478,7 @@ describe("PooledRowPane — variable row height", () => {
 
 describe("PooledRowPane — wrapping columns", () => {
     const WRAP_COLUMN: ColumnLeafDef<Row> = { id: "bio", field: "name", width: 120, wrapText: true };
+    const FLUSH_COLUMN: ColumnLeafDef<Row> = { id: "flush", field: "name", width: 120, cellLayout: "flush" };
     const FLUSH_WRAP_COLUMN: ColumnLeafDef<Row> = {
         id: "flush-bio",
         field: "name",
@@ -562,7 +563,36 @@ describe("PooledRowPane — wrapping columns", () => {
         expect(cell.style.paddingBlock).toBe("");
     });
 
-    it("removes padding for flush cells and restores normal layout when the cell is reused", () => {
+    it("stretches flush content to fill the cell and resets sizing when recycled", () => {
+        const { pane, host } = makeHarness({ variableHeight: true });
+        const customRow: PooledRow<Row> = {
+            index: 0,
+            rowId: 0,
+            data: { name: "Alice", age: 30 },
+            offsetY: 0,
+            height: 40,
+            width: 300,
+        };
+
+        pane.bind(customRow, [{ column: FLUSH_COLUMN, index: 0, offset: 0, width: 120 }], 0);
+
+        const cell: FakeElement = firstCell(host);
+        const content: FakeElement = firstCellContent(host);
+        expect(cell.style.padding).toBe("0");
+        expect(content.style.alignSelf).toBe("stretch");
+        expect(content.style.display).toBe("flex");
+        expect(content.style.flex).toBe("1 1 auto");
+        expect(content.style.height).toBe("100%");
+
+        pane.bind({ ...customRow, index: 1 }, [col(0, 0)], 0);
+
+        expect(content.style.alignSelf).toBe("");
+        expect(content.style.display).toBe("");
+        expect(content.style.flex).toBe("");
+        expect(content.style.height).toBe("");
+    });
+
+    it("keeps flush padding and alignment for wrapping cells", () => {
         const { pane, host } = makeHarness({ variableHeight: true });
         const customRow: PooledRow<Row> = {
             index: 0,
@@ -580,6 +610,9 @@ describe("PooledRowPane — wrapping columns", () => {
         expect(cell.style.paddingBlock).toBe("0");
         expect(firstCellContent(host).style.width).toBe("100%");
         expect(firstCellContent(host).style.textAlign).toBe("right");
+        expect(firstCellContent(host).style.alignSelf).toBe("");
+        expect(firstCellContent(host).style.flex).toBe("");
+        expect(firstCellContent(host).style.height).toBe("");
 
         pane.bind({ ...customRow, index: 1 }, [col(0, 0)], 0);
 

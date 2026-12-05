@@ -40,12 +40,12 @@ words. For custom formatting, use the core's `getColumnHeader` option:
 />
 ```
 
-The grid fills its parent's available height by default. Give the parent a
-constrained height (for example, in a flex layout) and the adapter measures the
-actual viewport with `ResizeObserver`. Use `height` for a fixed grid height, or
-set `sizingMode="auto"` to grow the grid with its rows. Supplying `height`
-without `sizingMode` selects fixed sizing; explicitly setting
-`sizingMode="fixed"` requires `height`:
+The grid fills its parent's content height by default. If the parent has no
+height, the grid uses a 300px fallback; any positive parent height is used as-is,
+including heights below 300px. The adapter tracks parent and viewport resizing.
+Use `height` for a fixed grid height, or set `sizingMode="auto"` to grow the grid
+with its rows. Supplying `height` without `sizingMode` selects fixed sizing;
+explicitly setting `sizingMode="fixed"` requires `height`:
 
 ```tsx
 <OmniGrid columns={columns} data={data} height={480} />
