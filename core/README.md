@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/core)
+
 # @omnigrid/core
 
 Framework-agnostic headless core for **OmniGrid** — a high-performance, extensible data grid written in strict TypeScript with zero runtime dependencies.
