@@ -20,8 +20,8 @@ adapter, install a theme package as well; for example,
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/style
-- **Demo:** https://omnigrid.cc/
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License
