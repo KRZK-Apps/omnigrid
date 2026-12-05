@@ -108,6 +108,7 @@ grid.destroy();
 ## Links
 
 - **Demo:** https://www.omnigrid.cc/
+- **Source:** https://github.com/KRZK-Apps/omnigrid
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License
