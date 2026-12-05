@@ -8,7 +8,17 @@
         "table",
         "datatable",
         "core",
-        "typescript"
+        "typescript",
+        "ag-grid-alternative",
+        "datagrid",
+        "virtualized-table",
+        "virtual-scroll",
+        "data-grid",
+        "headless-table",
+        "tanstack-table-alternative",
+        "100k-rows",
+        "grouping",
+        "sorting"
     ],
     "repository": {
         "type": "git",

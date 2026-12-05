@@ -1,13 +1,26 @@
 {
     "name": "@omnigrid/react",
     "version": "0.1.43",
-    "description": "React adapter and renderer for OmniGrid",
+    "description": "Fast, lightweight React data grid (100k+ rows) with 2D virtualization, grouping, sorting. Free & budget-friendly AG Grid alternative",
     "keywords": [
         "omnigrid",
         "grid",
         "table",
         "react",
-        "react-component"
+        "react-component",
+        "datatable",
+        "core",
+        "typescript",
+        "ag-grid-alternative",
+        "datagrid",
+        "virtualized-table",
+        "virtual-scroll",
+        "data-grid",
+        "headless-table",
+        "tanstack-table-alternative",
+        "100k-rows",
+        "grouping",
+        "sorting"
     ],
     "repository": {
         "type": "git",
