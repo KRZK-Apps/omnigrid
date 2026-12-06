@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/style)
+
 # @omnigrid/style
 
 Required structural CSS for OmniGrid. It provides the layout and component rules;

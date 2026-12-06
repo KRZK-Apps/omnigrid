@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/default-theme)
+
 # @omnigrid/default-theme
 
 The default OmniGrid color theme. It provides both light colors and a `.dark`
@@ -19,8 +21,8 @@ provide their own light and dark palette overrides.
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/theme-builder
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/themes/default
-- **Demo:** https://omnigrid.cc/demo/react/theme-builder
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

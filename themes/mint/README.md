@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/mint-theme)
+
 # @omnigrid/mint-theme
 
 A mint-green color theme for OmniGrid with both light and dark palettes. The
@@ -26,8 +28,8 @@ mint package only replaces the palette and does not include structural styles.
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/theme-builder
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/themes/mint
-- **Demo:** https://omnigrid.cc/demo/react/theme-builder
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

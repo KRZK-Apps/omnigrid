@@ -1,4 +1,4 @@
-![NPM License](https://img.shields.io/npm/l/@omnigrid/core)
+![NPM License](https://img.shields.io/npm/l/@omnigrid/column-filter-plugin)
 
 # @omnigrid/column-filter-plugin
 

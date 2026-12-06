@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/grouping-plugin)
+
 # @omnigrid/grouping-plugin
 
 Headless row grouping plugin for OmniGrid. Collapses rows that share a value on grouped fields into expandable group rows, computes group aggregations, and exposes grouping methods on `GridApi`.
@@ -32,8 +34,8 @@ const grid = new Grid({
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/grouping
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/grouping
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/grouping
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

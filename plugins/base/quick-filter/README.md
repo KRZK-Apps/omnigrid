@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/quick-filter-plugin)
+
 # @omnigrid/quick-filter-plugin
 
 Headless quick filter plugin for OmniGrid. Mounts a search input into the top or bottom slot of the grid and filters rows across all searchable columns.
@@ -40,8 +42,8 @@ const grid = new Grid({
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/filtering/quick-filter
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/quick-filter
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/filtering/quick-filter
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

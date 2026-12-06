@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/resize-plugin)
+
 # @omnigrid/resize-plugin
 
 Headless column resize plugin for OmniGrid. Adds draggable resize handles and double-click auto-fit to leaf column headers, respecting `minWidth` / `maxWidth` and pinned / grouped layouts.
@@ -31,8 +33,8 @@ const grid = new Grid({
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/resize
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/resize
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/resize
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

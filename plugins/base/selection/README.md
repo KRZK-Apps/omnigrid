@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/selection-plugin)
+
 # @omnigrid/selection-plugin
 
 Headless row/column selection plugin for OmniGrid.
@@ -27,13 +29,13 @@ colors via `--omnigrid-cell-unselectable-background` and
 import { SelectionPlugin } from "@omnigrid/selection-plugin";
 
 const plugin = new SelectionPlugin({
-  mode: "multiple",
-  groupSelection: "filteredDescendants",
-  onSelectionChange: ({ selectedRowIds, selectedRows }) => {
-    console.log("Selected count:", selectedRows.length);
-    console.log("Selected IDs:", selectedRowIds);
-    console.log("Selected records:", selectedRows);
-  },
+    mode: "multiple",
+    groupSelection: "filteredDescendants",
+    onSelectionChange: ({ selectedRowIds, selectedRows }) => {
+        console.log("Selected count:", selectedRows.length);
+        console.log("Selected IDs:", selectedRowIds);
+        console.log("Selected records:", selectedRows);
+    },
 });
 
 // Read the current selection at any time:
@@ -54,8 +56,8 @@ selection is available only in `"multiple"` mode.
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/selection
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/selection
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/selection
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

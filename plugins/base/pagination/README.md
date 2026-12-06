@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/pagination-plugin)
+
 # @omnigrid/pagination-plugin
 
 Headless pagination plugin for OmniGrid. Mounts a pager into the bottom slot.
@@ -18,8 +20,8 @@ Headless pagination plugin for OmniGrid. Mounts a pager into the bottom slot.
 import { PaginationPlugin } from "@omnigrid/pagination-plugin";
 
 const grid = new Grid({
-  plugins: [new PaginationPlugin({ pageSize: 50 })],
-  // ...
+    plugins: [new PaginationPlugin({ pageSize: 50 })],
+    // ...
 });
 ```
 
@@ -40,10 +42,10 @@ rows that fit in the viewport.
 
 ```ts
 const pagination = new PaginationPlugin({
-  mode: "server",
-  pageSize: 50,
-  totalRows: 1200,
-  onChange: ({ page, pageSize }) => fetchPage(page, pageSize),
+    mode: "server",
+    pageSize: 50,
+    totalRows: 1200,
+    onChange: ({ page, pageSize }) => fetchPage(page, pageSize),
 });
 ```
 
@@ -53,18 +55,18 @@ through the plugin options with a declarative slot node or a factory:
 
 ```ts
 new PaginationPlugin({
-  icons: {
-    prev: {
-      type: "node",
-      tag: "svg",
-      attrs: { viewBox: "0 0 24 24", "aria-hidden": "true" },
-      children: [{ type: "node", tag: "path", attrs: { d: "M15 18l-6-6 6-6" } }],
+    icons: {
+        prev: {
+            type: "node",
+            tag: "svg",
+            attrs: { viewBox: "0 0 24 24", "aria-hidden": "true" },
+            children: [{ type: "node", tag: "path", attrs: { d: "M15 18l-6-6 6-6" } }],
+        },
     },
-  },
-  pageSizes: [20, 50, 100],
-  blocks: ["rowInfo", "navigation", "pageSize"],
-  quickJump: true,
-  pageInputCharacters: 2,
+    pageSizes: [20, 50, 100],
+    blocks: ["rowInfo", "navigation", "pageSize"],
+    quickJump: true,
+    pageInputCharacters: 2,
 });
 ```
 
@@ -92,8 +94,8 @@ no dependency on an icon package.
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/pagination
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/pagination
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/pagination
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

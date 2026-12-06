@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/react)
+
 # @omnigrid/react
 
 React adapter for **OmniGrid** that renders the headless `@omnigrid/core` engine into the DOM.

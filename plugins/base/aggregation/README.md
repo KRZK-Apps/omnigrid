@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/aggregation-plugin)
+
 # @omnigrid/aggregation-plugin
 
 Headless column aggregation plugin for OmniGrid. Computes per-group aggregates for columns that declare an `aggFunc`, integrating with the row grouping plugin.
@@ -24,17 +26,14 @@ const columns = [
 const grid = new Grid({
     columns,
     data,
-    plugins: [
-        new GroupingPlugin({ groupBy: ["region"] }),
-        new AggregationPlugin(),
-    ],
+    plugins: [new GroupingPlugin({ groupBy: ["region"] }), new AggregationPlugin()],
 });
 ```
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/aggregation
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/aggregation
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/aggregation
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

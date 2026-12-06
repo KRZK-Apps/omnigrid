@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/sorting-plugin)
+
 # @omnigrid/sorting-plugin
 
 Headless column sorting plugin for OmniGrid.
@@ -17,12 +19,14 @@ Headless column sorting plugin for OmniGrid.
 import { SortingPlugin } from "@omnigrid/sorting-plugin";
 
 const grid = new Grid({
-  plugins: [new SortingPlugin({
-    mode: "server",
-    onChange: (sortModel) => fetchRows({ sortModel }),
-    tristate: false,
-  })],
-  // ...
+    plugins: [
+        new SortingPlugin({
+            mode: "server",
+            onChange: (sortModel) => fetchRows({ sortModel }),
+            tristate: false,
+        }),
+    ],
+    // ...
 });
 ```
 
@@ -36,8 +40,8 @@ plugin-wide `compare` option. To change the cycle after registration, call
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/sorting
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/sorting
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/sorting
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License
