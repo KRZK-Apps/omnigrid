@@ -1,3 +1,5 @@
+![NPM License](https://img.shields.io/npm/l/@omnigrid/core)
+
 # @omnigrid/column-filter-plugin
 
 Headless column-filter popup for OmniGrid. Filtering itself lives in `@omnigrid/core`
@@ -13,13 +15,14 @@ import { ColumnFilterPlugin } from "@omnigrid/column-filter-plugin";
 
 const filtering = new ColumnFilterPlugin<Row>();
 const grid = new Grid({ columns, data, plugins: [filtering] });
-filtering.openColumnFilter("name", { x: 120, y: 40, height: 32 });
+
+filtering.openColumnFilter("name");
 ```
 
 ## Links
 
+- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/filtering/column-filter
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/column-filter
-- **Demo:** https://omnigrid.cc/demo/react/plugins/base/filtering/column-filter
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
 ## License

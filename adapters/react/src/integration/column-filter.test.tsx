@@ -84,11 +84,9 @@ describe("ColumnFilterPlugin React integration", () => {
         const opSelect = control(grid, "operator-field") as UISelectControl;
         opSelect.onChange("inRange");
 
-        /*
         const html2: string = renderToStaticMarkup(createElement(PopupHost<ItemRow>, { grid }));
         expect(html2).toContain("From");
         expect(html2).toContain("To");
-        */
     });
 
     it("renders boolean filter popup with All/Yes/No", () => {

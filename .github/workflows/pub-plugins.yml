@@ -1,0 +1,50 @@
+name: Publish Plugins Package
+
+on:
+    workflow_dispatch:
+        inputs:
+            package:
+                description: "Package to publish"
+                type: choice
+                required: true
+                default: column-filter
+                options:
+                    - column-filter
+            tag:
+                description: "npm dist-tag (for example: latest, next)"
+                type: string
+                required: true
+                default: latest
+
+jobs:
+    publish-column-filter:
+        if: ${{ inputs.package == 'column-filter' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install column-filter plugin dependencies
+              working-directory: plugins/base/column-filter
+              run: npm ci
+
+            - name: Test column-filter plugin
+              working-directory: plugins/base/column-filter
+              run: npm test
+
+            - name: Build column-filter plugin
+              working-directory: plugins/base/column-filter
+              run: npm run build
+
+            - name: Publish column-filter plugin
+              working-directory: plugins/base/column-filter
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"

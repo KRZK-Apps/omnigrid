@@ -199,6 +199,7 @@ export class ColumnFilterPlugin<T> implements GridPlugin<T> {
                 direction: "column",
                 gap: "var(--omnigrid-control-gap, 8px)",
                 children: [
+                    ...(operator === "inRange" ? [{ id: "value-label", type: "label" as const, text: "From" }] : []),
                     {
                         id: "value-field",
                         type: inputType,
