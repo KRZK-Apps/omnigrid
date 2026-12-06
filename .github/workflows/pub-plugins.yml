@@ -1,4 +1,4 @@
-name: Publish Plugins Package
+name: Publish Plugin Packages
 
 on:
     workflow_dispatch:
