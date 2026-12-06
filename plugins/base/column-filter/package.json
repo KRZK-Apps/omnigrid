@@ -40,6 +40,7 @@
         "@omnigrid/core": "^0.1.0"
     },
     "devDependencies": {
+        "typescript": "^7.0.2",
         "vitest": "^5.1.2"
     }
 }
