@@ -1,4 +1,4 @@
-name: Publish Package
+name: Publish Core Package
 
 on:
     workflow_dispatch:

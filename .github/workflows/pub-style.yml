@@ -1,0 +1,42 @@
+name: Publish Style Packages
+
+on:
+    workflow_dispatch:
+        inputs:
+            package:
+                description: "Package to publish"
+                type: choice
+                required: true
+                default: style
+                options:
+                    - style
+            tag:
+                description: "npm dist-tag (for example: latest, next)"
+                type: string
+                required: true
+                default: latest
+
+jobs:
+    publish-style:
+        if: ${{ inputs.package == 'style' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Build style
+              working-directory: style
+              run: npm run build
+
+            - name: Publish style
+              working-directory: style
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
