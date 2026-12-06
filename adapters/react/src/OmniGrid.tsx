@@ -394,7 +394,9 @@ export function OmniGrid<T>({
         const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
         const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
         const layout: HTMLDivElement | null = layoutRef.current;
-        const hasParentHeight: boolean = (layout?.clientHeight ?? 0) > 0 || parentMinHeight > 0;
+const parentHasDefinedHeight: boolean = parentStyles.height !== "auto" && parentStyles.height !== "";
+        const hasParentHeight: boolean =
+            parentHasDefinedHeight && ((layout?.clientHeight ?? 0) > 0 || parentMinHeight > 0);
         setParentHeight(hasParentHeight ? parentContentHeight : 0);
 
         const observer: ResizeObserver = new ResizeObserver((entries: ResizeObserverEntry[]) => {
