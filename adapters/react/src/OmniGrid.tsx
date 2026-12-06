@@ -53,6 +53,7 @@ import {
 
 import { CellTooltipLayer } from "./cellTooltip.js";
 import { type ContentBridge, contentToReactNode, hasRenderableContent } from "./content.js";
+import { hasBoundedFillParentHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
 import {
     getCollapsedGroupDisplay,
     getGroupColumnRole,
@@ -394,7 +395,7 @@ export function OmniGrid<T>({
         const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
         const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
         const layout: HTMLDivElement | null = layoutRef.current;
-const parentHasDefinedHeight: boolean = parentStyles.height !== "auto" && parentStyles.height !== "";
+        const parentHasDefinedHeight: boolean = hasExplicitFillParentHeight(parent);
         const hasParentHeight: boolean =
             parentHasDefinedHeight && ((layout?.clientHeight ?? 0) > 0 || parentMinHeight > 0);
         setParentHeight(hasParentHeight ? parentContentHeight : 0);
@@ -403,7 +404,18 @@ const parentHasDefinedHeight: boolean = parentStyles.height !== "auto" && parent
             const parentEntry: ResizeObserverEntry | undefined = entries.find(
                 (entry: ResizeObserverEntry) => entry.target === parent,
             );
-            if (parentEntry) setParentHeight(parentEntry.contentRect.height);
+            if (!parentEntry) return;
+
+            const observedParentStyles: CSSStyleDeclaration = getComputedStyle(parent);
+            const observedParentMinHeight: number = Number.parseFloat(observedParentStyles.minHeight) || 0;
+            const observedParentHeight: number = parentEntry.contentRect.height;
+            const hasBoundedParentHeight: boolean = hasBoundedFillParentHeight(
+                parentHasDefinedHeight,
+                parent.style.height,
+                observedParentMinHeight,
+                observedParentHeight,
+            );
+            setParentHeight(hasBoundedParentHeight ? observedParentHeight : 0);
         });
         observer.observe(parent, { box: "content-box" });
         return () => observer.disconnect();

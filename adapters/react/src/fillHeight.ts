@@ -1,0 +1,54 @@
+function stylesheetHasHeightRule(rules: CSSRuleList, element: HTMLElement): boolean {
+    for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSStyleRule) {
+            const height: string = rule.style.height.trim();
+            if (height !== "" && height !== "auto" && element.matches(rule.selectorText)) return true;
+            continue;
+        }
+
+        if (rule instanceof CSSMediaRule && !window.matchMedia(rule.conditionText).matches) continue;
+        if (rule instanceof CSSSupportsRule && !CSS.supports(rule.conditionText)) continue;
+
+        if ("cssRules" in rule && stylesheetHasHeightRule((rule as CSSGroupingRule).cssRules, element)) {
+            return true;
+        }
+
+        if (rule instanceof CSSImportRule && rule.styleSheet) {
+            const importedStylesheet: CSSStyleSheet = rule.styleSheet;
+            if (stylesheetHasExplicitHeight(importedStylesheet, element)) return true;
+        }
+    }
+
+    return false;
+}
+
+function stylesheetHasExplicitHeight(stylesheet: CSSStyleSheet, element: HTMLElement): boolean {
+    const href: string | null = stylesheet.href;
+    const sameOrigin: boolean = href === null || new URL(href, document.baseURI).origin === document.location.origin;
+    return sameOrigin && stylesheetHasHeightRule(stylesheet.cssRules, element);
+}
+
+/** Finds a fixed height declared inline or in an accessible stylesheet rule. */
+export function hasExplicitFillParentHeight(element: HTMLElement): boolean {
+    const inlineHeight: string = element.style.height.trim();
+    if (inlineHeight !== "") return inlineHeight !== "auto";
+
+    for (const stylesheet of Array.from(document.styleSheets)) {
+        if (stylesheetHasExplicitHeight(stylesheet, element)) return true;
+    }
+
+    return false;
+}
+
+/** Returns whether the measured parent height has a CSS constraint rather than being content-driven. */
+export function hasBoundedFillParentHeight(
+    parentHeightWasDefined: boolean,
+    inlineHeight: string,
+    minHeight: number,
+    contentHeight: number,
+): boolean {
+    const hasInlineHeight: boolean = inlineHeight !== "";
+    const hasDefinedHeight: boolean = hasInlineHeight ? inlineHeight !== "auto" : parentHeightWasDefined;
+    const isBoundedByMinHeight: boolean = minHeight > 0 && contentHeight <= minHeight;
+    return hasDefinedHeight || isBoundedByMinHeight;
+}
