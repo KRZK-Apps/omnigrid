@@ -59,6 +59,7 @@
     },
     "devDependencies": {
         "@omnigrid/aggregation-plugin": "^0.1.0",
+        "@omnigrid/column-filter-plugin": "^0.1.5",
         "@omnigrid/column-reorder-plugin": "^0.1.0",
         "@omnigrid/grouping-plugin": "^0.1.0",
         "@omnigrid/pagination-plugin": "^0.1.0",
