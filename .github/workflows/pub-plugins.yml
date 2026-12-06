@@ -33,7 +33,7 @@ jobs:
 
             - name: Install column-filter plugin dependencies
               working-directory: plugins/base/column-filter
-              run: npm ci
+              run: npm install
 
             - name: Test column-filter plugin
               working-directory: plugins/base/column-filter
