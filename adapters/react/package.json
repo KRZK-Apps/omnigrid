@@ -58,8 +58,14 @@
         "@omnigrid/style": "^0.1.0"
     },
     "devDependencies": {
-        "@omnigrid/column-filter-plugin": "*",
-        "@omnigrid/quick-filter-plugin": "*",
+        "@omnigrid/aggregation-plugin": "^0.1.0",
+        "@omnigrid/column-reorder-plugin": "^0.1.0",
+        "@omnigrid/grouping-plugin": "^0.1.0",
+        "@omnigrid/pagination-plugin": "^0.1.0",
+        "@omnigrid/quick-filter-plugin": "^0.1.0",
+        "@omnigrid/resize-plugin": "^0.1.0",
+        "@omnigrid/selection-plugin": "^0.1.0",
+        "@omnigrid/sorting-plugin": "^0.1.0",
         "@types/react": "^19.0.0",
         "@types/react-dom": "^19.0.0",
         "typescript": "^5.9.3",
