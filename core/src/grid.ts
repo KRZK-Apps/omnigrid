@@ -106,6 +106,8 @@ export class Grid<T> implements GridApi<T> {
     private readonly store: Store<GridState<T>>;
     private readonly events = new EventBus<GridEvents<T>>();
     private readonly virtualizer: Virtualizer<T>;
+    private baseRowHeight: number;
+    private baseHeaderRowHeight: number | undefined;
     private readonly cleanupPlugins = new Set<() => void>();
     private readonly pluginRegistrations = new Map<GridPlugin<T>, () => void>();
     private readonly headerExtensions = new Map<string, ColumnHeaderExtension<T>>();
@@ -172,6 +174,8 @@ export class Grid<T> implements GridApi<T> {
         this.autoColumnHeaderMode = options.autoColumnHeaderMode;
         this.getColumnHeader = options.getColumnHeader;
         const scale: number = options.scale ?? 1;
+        this.baseRowHeight = options.rowHeight ?? 32;
+        this.baseHeaderRowHeight = options.headerRowHeight;
         const state: GridState<T> = {
             data: options.data ?? [],
             columns: applyWrapText(
@@ -183,7 +187,8 @@ export class Grid<T> implements GridApi<T> {
                 options.wrapText,
             ),
             viewport: { width: 0, height: 0, scrollTop: 0, scrollLeft: 0 },
-            rowHeight: options.rowHeight ?? Math.round(32 * scale),
+            rowHeight: Math.round(this.baseRowHeight * scale),
+            headerRowHeight: Math.round((this.baseHeaderRowHeight ?? this.baseRowHeight) * scale),
             scale,
             groupBy: [],
             expandedGroups: {},
@@ -1103,24 +1108,41 @@ export class Grid<T> implements GridApi<T> {
         this.assertActive();
         const nextScale: number | undefined = metrics.scale;
         const nextRowHeight: number | undefined = metrics.rowHeight;
-        let resolvedScale: number | undefined = nextScale;
-        let resolvedRowHeight: number | undefined = nextRowHeight;
+        const nextHeaderRowHeight: number | null | undefined = metrics.headerRowHeight;
+        let resolvedScale: number | undefined;
         if (nextScale !== undefined && Number.isFinite(nextScale) && nextScale > 0) {
             resolvedScale = nextScale;
-            if (nextRowHeight === undefined) {
-                resolvedRowHeight = Math.round(32 * nextScale);
-            }
         }
         const state: GridState<T> = this.getState();
+        const nextBaseRowHeight: number = nextRowHeight ?? this.baseRowHeight;
+        let nextBaseHeaderRowHeight: number | undefined = this.baseHeaderRowHeight;
+        if (nextHeaderRowHeight === null) {
+            nextBaseHeaderRowHeight = undefined;
+        } else if (nextHeaderRowHeight !== undefined && Number.isFinite(nextHeaderRowHeight) && nextHeaderRowHeight > 0) {
+            nextBaseHeaderRowHeight = nextHeaderRowHeight;
+        }
+        const hasMetricsChange: boolean =
+            resolvedScale !== undefined || nextRowHeight !== undefined || nextHeaderRowHeight !== undefined;
+        const resolvedRowHeight: number | undefined = hasMetricsChange
+            ? Math.round(nextBaseRowHeight * (resolvedScale ?? state.scale))
+            : undefined;
+        const resolvedHeaderRowHeight: number | undefined = hasMetricsChange
+            ? Math.round((nextBaseHeaderRowHeight ?? nextBaseRowHeight) * (resolvedScale ?? state.scale))
+            : undefined;
         const scaleChanged: boolean = resolvedScale !== undefined && resolvedScale !== state.scale;
         const rowHeightChanged: boolean = resolvedRowHeight !== undefined && resolvedRowHeight !== state.rowHeight;
-        if (!scaleChanged && !rowHeightChanged) return;
+        const headerRowHeightChanged: boolean =
+            resolvedHeaderRowHeight !== undefined && resolvedHeaderRowHeight !== state.headerRowHeight;
+        this.baseRowHeight = nextBaseRowHeight;
+        this.baseHeaderRowHeight = nextBaseHeaderRowHeight;
+        if (!scaleChanged && !rowHeightChanged && !headerRowHeightChanged) return;
         if (scaleChanged || rowHeightChanged) {
             this.virtualizer.setBaseRowHeight(resolvedRowHeight ?? state.rowHeight);
         }
         this.store.setState({
             ...(resolvedScale !== undefined ? { scale: resolvedScale } : {}),
             ...(resolvedRowHeight !== undefined ? { rowHeight: resolvedRowHeight } : {}),
+            ...(resolvedHeaderRowHeight !== undefined ? { headerRowHeight: resolvedHeaderRowHeight } : {}),
         });
     }
 

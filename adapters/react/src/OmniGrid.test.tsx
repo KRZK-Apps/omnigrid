@@ -54,6 +54,22 @@ describe("OmniGrid sizing", () => {
 });
 
 describe("OmniGrid scrolling", () => {
+    it("allows header rows to use a height independent of body rows", () => {
+        const html: string = renderGrid({
+            columns: groupedColumns,
+            data: [{ id: "row" }],
+            height: 480,
+            rowHeight: 40,
+            headerRowHeight: 30,
+            scale: 1.5,
+        });
+
+        expect(html).toContain('class="omnigrid-header" style="height:135px;');
+        expect(html).toContain('class="omnigrid-header-row omnigrid-header-group-row" style="height:45px;');
+        expect(html).toContain("top:45px");
+        expect(html).toContain("top:90px");
+    });
+
     it("keeps header and rows in the shared horizontal viewport", () => {
         const html: string = renderGrid({
             columns: groupedColumns,

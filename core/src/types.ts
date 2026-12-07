@@ -663,6 +663,11 @@ export interface GridMetrics {
      */
     rowHeight?: number;
     /**
+     * Base height in pixels for each header row. `null` restores the default
+     * behavior, where header rows follow `rowHeight`.
+     */
+    headerRowHeight?: number | null;
+    /**
      * Theme scale coefficient (1 = 100%). Core stores it and derives
      * `rowHeight = Math.round(baseRowHeight * scale)` so the virtualizer
      * geometry and the CSS tokens stay consistent. Each grid instance owns
@@ -707,7 +712,19 @@ export interface GridOptions<T> {
     defaultColumnDef?: DefaultColumnDef<T>;
     /** Returns a stable row ID; defaults to the row's current index. Use a stable ID to preserve row identity when rows are reordered. */
     getRowId?: (row: T, index: number) => RowId;
+    /**
+     * Base row height in pixels. The effective height is rounded from
+     * `rowHeight * scale`.
+     * @default 32
+     * @api
+     */
     rowHeight?: number;
+    /**
+     * Base height in pixels for each header row. The effective value is scaled
+     * by `scale`; defaults to `rowHeight`.
+     * @api
+     */
+    headerRowHeight?: number;
     /**
      * Theme scale coefficient applied to the base row height (`rowHeight =
      * Math.round(baseRowHeight * scale)`). `1` means 100%. Each grid instance
@@ -953,6 +970,8 @@ export interface CoreGridState<T> {
     columns: ColumnDef<T>[];
     viewport: ViewportState;
     rowHeight: number;
+    /** Effective height in pixels for each header row, after applying `scale`. */
+    headerRowHeight: number;
     /** Theme scale coefficient (1 = 100%). Drives rowHeight geometry. */
     scale: number;
     rowOverscan: number;

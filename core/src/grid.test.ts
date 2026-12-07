@@ -576,6 +576,44 @@ describe("Grid.setPlugins — dynamic plugin reconciliation", () => {
     });
 });
 
+describe("Grid.setMetrics", () => {
+    it("preserves and scales a configured base row height", () => {
+        const grid: Grid<Row> = new Grid<Row>({ columns: [], data: [], rowHeight: 48 });
+
+        grid.setMetrics({ scale: 1 });
+        expect(grid.getState().rowHeight).toBe(48);
+        expect(grid.getState().headerRowHeight).toBe(48);
+
+        grid.setMetrics({ scale: 1.5 });
+        expect(grid.getState().rowHeight).toBe(72);
+        expect(grid.getState().headerRowHeight).toBe(72);
+
+        grid.setMetrics({ scale: 2 });
+        expect(grid.getState().rowHeight).toBe(96);
+        expect(grid.getState().headerRowHeight).toBe(96);
+    });
+
+    it("keeps an overridden header height independent and can restore the default", () => {
+        const grid: Grid<Row> = new Grid<Row>({
+            columns: [],
+            data: [],
+            rowHeight: 48,
+            headerRowHeight: 30,
+            scale: 2,
+        });
+
+        grid.setMetrics({ rowHeight: 40 });
+        expect(grid.getState().rowHeight).toBe(80);
+        expect(grid.getState().headerRowHeight).toBe(60);
+
+        grid.setMetrics({ headerRowHeight: null });
+        expect(grid.getState().headerRowHeight).toBe(80);
+
+        grid.setMetrics({ rowHeight: 32, scale: 1.5 });
+        expect(grid.getState().headerRowHeight).toBe(48);
+    });
+});
+
 describe("Grid — Variable Row Height", () => {
     it("supports setRowHeight without touching the structural revision", () => {
         const grid = makeGrid([{ id: "a", width: 100 }], 800);
