@@ -53,7 +53,7 @@ import {
 
 import { CellTooltipLayer } from "./cellTooltip.js";
 import { type ContentBridge, contentToReactNode, hasRenderableContent } from "./content.js";
-import { hasBoundedFillParentHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
+import { hasBoundedFillParentHeight, hasBoundedFlexHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
 import {
     getCollapsedGroupDisplay,
     getGroupColumnRole,
@@ -395,7 +395,21 @@ export function OmniGrid<T>({
         const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
         const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
         const layout: HTMLDivElement | null = layoutRef.current;
-        const parentHasDefinedHeight: boolean = hasExplicitFillParentHeight(parent);
+        const flexContainer: HTMLElement | null = parent.parentElement;
+        const flexContainerStyles: CSSStyleDeclaration | null = flexContainer ? getComputedStyle(flexContainer) : null;
+        const parentHasBoundedFlexHeight: boolean =
+            flexContainer !== null &&
+            flexContainerStyles !== null &&
+            hasBoundedFlexHeight(
+                Number.parseFloat(parentStyles.flexGrow) || 0,
+                flexContainerStyles.display,
+                flexContainerStyles.flexDirection,
+                hasExplicitFillParentHeight(flexContainer),
+                Number.parseFloat(flexContainerStyles.minHeight) || 0,
+                parentStyles.alignSelf,
+                flexContainerStyles.alignItems,
+            );
+        const parentHasDefinedHeight: boolean = hasExplicitFillParentHeight(parent) || parentHasBoundedFlexHeight;
         const hasParentHeight: boolean =
             parentHasDefinedHeight && ((layout?.clientHeight ?? 0) > 0 || parentMinHeight > 0);
         setParentHeight(hasParentHeight ? parentContentHeight : 0);
