@@ -75,6 +75,10 @@ jobs:
               working-directory: adapters/react
               run: npm ci
 
+            - name: Link local core package
+              working-directory: adapters/react
+              run: npm install --no-save --package-lock=false ../../core
+
             - name: Test React adapter
               working-directory: adapters/react
               run: npm test
