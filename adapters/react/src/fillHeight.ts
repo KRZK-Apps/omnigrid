@@ -52,3 +52,27 @@ export function hasBoundedFillParentHeight(
     const isBoundedByMinHeight: boolean = minHeight > 0 && contentHeight <= minHeight;
     return hasDefinedHeight || isBoundedByMinHeight;
 }
+
+export function hasBoundedFlexHeight(
+    flexGrow: number,
+    containerDisplay: string,
+    containerFlexDirection: string,
+    containerHeightWasDefined: boolean,
+    containerMinHeight: number,
+    itemAlignSelf: string,
+    containerAlignItems: string,
+): boolean {
+    const isFlexContainer: boolean = containerDisplay === "flex" || containerDisplay === "inline-flex";
+    const hasBoundedContainerHeight: boolean = containerHeightWasDefined || containerMinHeight > 0;
+    if (!isFlexContainer || !hasBoundedContainerHeight) return false;
+
+    const fillsVerticalMainAxis: boolean =
+        (containerFlexDirection === "column" || containerFlexDirection === "column-reverse") && flexGrow > 0;
+    const fillsStretchedCrossAxis: boolean =
+        containerFlexDirection !== "column" &&
+        containerFlexDirection !== "column-reverse" &&
+        (itemAlignSelf === "stretch" ||
+            (itemAlignSelf === "auto" && (containerAlignItems === "stretch" || containerAlignItems === "normal")));
+
+    return fillsVerticalMainAxis || fillsStretchedCrossAxis;
+}
