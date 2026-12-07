@@ -429,13 +429,14 @@ export function OmniGrid<T>({
         ...(borderRadius !== undefined ? { "--omnigrid-border-radius": `${borderRadius}px` } : {}),
     } as CSSProperties;
     const rowHeight = grid.getState().rowHeight;
+    const headerRowHeight = state.headerRowHeight;
 
     // Column-group header stack: `headerRowCount` group rows (one per depth) above
     // the leaf header row. Without groups `headerRowCount` is 0 and `columnGroupDepth`
     // is empty, collapsing the header to a single row — identical to the flat case.
     const headerRowCount = viewportData.headerRowCount;
     const hasGroups = headerRowCount > 0;
-    const headerHeight = (headerRowCount + 1) * rowHeight;
+    const headerHeight = (headerRowCount + 1) * headerRowHeight;
     const minHeightRows: number = options.minHeight ?? 3;
     const minViewportHeight: number = autoHeight ? headerHeight + minHeightRows * rowHeight : 0;
 
@@ -1820,7 +1821,7 @@ export function OmniGrid<T>({
                 ...(customHeaderStyle as CSSProperties),
                 position: "absolute",
                 left: Math.round(item.offset - originX),
-                top: fullHeight ? -(gapRows * rowHeight) : 0,
+                top: fullHeight ? -(gapRows * headerRowHeight) : 0,
                 bottom: 0,
                 touchAction: "none",
                 visibility: isViewportMeasured ? undefined : "hidden",
@@ -2092,11 +2093,11 @@ export function OmniGrid<T>({
                         role="row"
                         className="omnigrid-header-row omnigrid-header-group-row"
                         style={{
-                            height: rowHeight,
+                            height: headerRowHeight,
                             left: 0,
                             overflow: "hidden",
                             position: "absolute",
-                            top: depth * rowHeight,
+                            top: depth * headerRowHeight,
                             width: "100%",
                         }}
                     >
@@ -2107,11 +2108,11 @@ export function OmniGrid<T>({
                     role="row"
                     className="omnigrid-header-row"
                     style={{
-                        height: rowHeight,
+                        height: headerRowHeight,
                         left: 0,
                         overflow: "visible",
                         position: "absolute",
-                        top: headerRowCount * rowHeight,
+                        top: headerRowCount * headerRowHeight,
                         width: "100%",
                     }}
                 >

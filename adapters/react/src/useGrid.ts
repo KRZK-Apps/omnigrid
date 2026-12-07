@@ -183,6 +183,14 @@ export function useGrid<T>(options: ReactGridOptions<T>): UseGridResult<T> {
         grid.setMetrics({ rowHeight: options.rowHeight });
     }, [grid, options.rowHeight]);
 
+    const headerRowHeightSyncedRef = useRef<number | undefined>(options.headerRowHeight);
+    useEffect(() => {
+        if (grid.isDestroyed()) return;
+        if (options.headerRowHeight === headerRowHeightSyncedRef.current) return;
+        headerRowHeightSyncedRef.current = options.headerRowHeight;
+        grid.setMetrics({ headerRowHeight: options.headerRowHeight ?? null });
+    }, [grid, options.headerRowHeight]);
+
     // Sync the theme scale when the prop changes. Core derives rowHeight from
     // scale (baseRowHeight × scale) and updates the virtualizer geometry, so
     // scroll math stays in sync. Each grid instance owns its own scale — this
