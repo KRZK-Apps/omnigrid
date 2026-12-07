@@ -387,6 +387,8 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
             maxWidth: this.selectionColumnWidth,
             align: "center",
             headerAlign: "center",
+            cellStyle: { padding: 0 },
+            headerStyle: { padding: 0 },
             sortable: false,
             filterable: false,
             stopHeaderClick: true,

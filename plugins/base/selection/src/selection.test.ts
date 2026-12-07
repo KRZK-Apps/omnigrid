@@ -30,6 +30,8 @@ describe("SelectionPlugin column pinning", () => {
         expect(state[0].pinned).toBe("left");
         expect(state[0].movable).toBe(false);
         expect(state[0].lockPosition).toBe("start");
+        expect(state[0].cellStyle).toEqual({ padding: 0 });
+        expect(state[0].headerStyle).toEqual({ padding: 0 });
         // The previously pinned-left column remains pinned after the checkbox.
         expect(state[1].pinned).toBe("left");
         expect(state[1].id).toBe("id");

@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/selection-plugin",
-    "version": "0.1.15",
+    "version": "0.1.16",
     "description": "Headless row selection plugin for OmniGrid",
     "keywords": [
         "omnigrid",
@@ -38,5 +38,9 @@
     },
     "dependencies": {
         "@omnigrid/core": "^0.1.0"
+    },
+    "devDependencies": {
+        "typescript": "^7.0.2",
+        "vitest": "^5.1.2"
     }
 }
