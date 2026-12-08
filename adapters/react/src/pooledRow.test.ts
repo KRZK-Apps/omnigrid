@@ -41,6 +41,15 @@ class FakeClassList {
     public contains(name: string): boolean {
         return this.classes.has(name);
     }
+
+    public set(value: string): void {
+        this.classes.clear();
+        for (const name of value.split(/\s+/).filter(Boolean)) this.classes.add(name);
+    }
+
+    public toString(): string {
+        return [...this.classes].join(" ");
+    }
 }
 
 class FakeElement {
@@ -50,9 +59,16 @@ class FakeElement {
     public readonly children: FakeElement[] = [];
     public readonly animationCalls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions | undefined; animation: Animation }> = [];
     public animationCancelCalls = 0;
-    public className = "";
     public textContent = "";
     public innerHTML = "";
+
+    public get className(): string {
+        return this.classList.toString();
+    }
+
+    public set className(value: string) {
+        this.classList.set(value);
+    }
 
     public get childElementCount(): number {
         return this.children.length;
@@ -311,6 +327,16 @@ describe("PooledRowPane — staging placeholder for root-rendered cells", () => 
 });
 
 describe("PooledRowPane — column spanning", () => {
+    it("preserves synchronized hover state when refreshing row presentation", () => {
+        const { pane, host } = makeHarness();
+        pane.bind(row(0, { name: "Alice", age: 30 }), [col(0, 0)]);
+        host.classList.add("omnigrid-row-hover");
+
+        pane.refreshCells();
+
+        expect(host.classList.contains("omnigrid-row-hover")).toBe(true);
+    });
+
     it("refreshes only cells in the requested columns", () => {
         const { pane, renderCalls } = makeHarness({ complexContent: true });
         const ageColumn: ColumnLeafDef<Row> = { id: "age", field: "age", width: 120 };

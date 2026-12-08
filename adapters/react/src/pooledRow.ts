@@ -153,7 +153,7 @@ export class PooledRowPane<T> {
     public refreshCells(columnIds?: ReadonlySet<string>): void {
         const row = this.row;
         if (!row) return;
-        const hovered: boolean = this.host.matches(":hover");
+        const hovered: boolean = this.host.matches(":hover") || this.host.classList.contains("omnigrid-row-hover");
         this.applyRowPresentation(row);
         if (hovered) this.host.classList.add("omnigrid-row-hover");
         for (const cell of this.cells) {
