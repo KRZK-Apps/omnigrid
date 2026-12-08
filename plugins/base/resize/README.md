@@ -33,7 +33,7 @@ const grid = new Grid({
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/resize
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/resize
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/resize
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

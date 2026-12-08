@@ -4,7 +4,7 @@ All `@omnigrid/<pro-plugin>` are distributed under this commercial license and a
 by the repository's MIT license.
 
 By purchasing, activating, or using a Pro plugin you agree to the terms below. The website
-[Terms and conditions](https://www.omnigrid.cc/terms) apply in addition to this license; where
+[Terms and conditions](https://omnigrid.cc/terms) apply in addition to this license; where
 they conflict, this license governs the use of the Pro plugins.
 
 ## 1. License grant
@@ -47,10 +47,10 @@ liability shall not exceed the amount paid for the license.
 ## 7. Refunds
 
 All sales are final. Because the license is issued immediately and cannot be revoked once
-delivered, refunds are not available. See the [Refund policy](https://www.omnigrid.cc/refund-policy)
+delivered, refunds are not available. See the [Refund policy](https://omnigrid.cc/refund-policy)
 before purchasing.
 
 ## 8. Purchase
 
-A valid commercial license can be purchased at https://www.omnigrid.cc/license. The full website
-terms are available at https://www.omnigrid.cc/terms.
+A valid commercial license can be purchased at https://omnigrid.cc/license. The full website
+terms are available at https://omnigrid.cc/terms.

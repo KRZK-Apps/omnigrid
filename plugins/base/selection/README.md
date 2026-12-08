@@ -56,7 +56,7 @@ selection is available only in `"multiple"` mode.
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/selection
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/selection
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/selection
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

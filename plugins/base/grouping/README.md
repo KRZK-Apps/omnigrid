@@ -34,7 +34,7 @@ const grid = new Grid({
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/grouping
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/grouping
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/grouping
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

@@ -21,7 +21,7 @@ filtering.openColumnFilter("name");
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/filtering/column-filter
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/filtering/column-filter
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/column-filter
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

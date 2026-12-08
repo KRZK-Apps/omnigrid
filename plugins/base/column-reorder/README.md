@@ -30,7 +30,7 @@ exposes `moveColumn(sourceColumnId, targetColumnId, position)` for programmatic 
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/column-reorder
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/column-reorder
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/column-reorder
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

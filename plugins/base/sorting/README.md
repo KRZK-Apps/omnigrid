@@ -40,7 +40,7 @@ plugin-wide `compare` option. To change the cycle after registration, call
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/sorting
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/sorting
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/sorting
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

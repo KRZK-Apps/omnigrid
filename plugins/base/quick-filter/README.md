@@ -42,7 +42,7 @@ const grid = new Grid({
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/filtering/quick-filter
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/filtering/quick-filter
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/quick-filter
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

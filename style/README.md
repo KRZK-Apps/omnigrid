@@ -22,7 +22,7 @@ adapter, install a theme package as well; for example,
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/
+- **Demo:** https://omnigrid.cc/
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/style
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

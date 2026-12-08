@@ -28,7 +28,7 @@ mint package only replaces the palette and does not include structural styles.
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/theme-builder
+- **Demo:** https://omnigrid.cc/demo/react/theme-builder
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/themes/mint
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

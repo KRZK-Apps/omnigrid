@@ -32,7 +32,7 @@ const grid = new Grid({
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/plugins/base/aggregation
+- **Demo:** https://omnigrid.cc/demo/react/plugins/base/aggregation
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/aggregation
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

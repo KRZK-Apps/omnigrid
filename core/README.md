@@ -41,8 +41,8 @@ For UI rendering, use a framework adapter such as `@omnigrid/react`.
 
 ## Documentation & Links
 
-- **Grid Options & Docs:** https://www.omnigrid.cc/docs/grid-options
-- **Interactive Demo:** https://www.omnigrid.cc/demo/react/quick-start
+- **Grid Options & Docs:** https://omnigrid.cc/docs/grid-options
+- **Interactive Demo:** https://omnigrid.cc/demo/react/quick-start
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/core
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

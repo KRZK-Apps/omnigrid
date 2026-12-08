@@ -21,7 +21,7 @@ provide their own light and dark palette overrides.
 
 ## Links
 
-- **Demo:** https://www.omnigrid.cc/demo/react/theme-builder
+- **Demo:** https://omnigrid.cc/demo/react/theme-builder
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/themes/default
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 

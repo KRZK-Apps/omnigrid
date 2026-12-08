@@ -36,8 +36,8 @@ export function ExampleGrid() {
 
 ## Documentation & Links
 
-- **Grid Options & Docs:** https://www.omnigrid.cc/docs/grid-options
-- **Interactive Demo:** https://www.omnigrid.cc/demo/react/quick-start
+- **Grid Options & Docs:** https://omnigrid.cc/docs/grid-options
+- **Interactive Demo:** https://omnigrid.cc/demo/react/quick-start
 - **Source:** https://github.com/KRZK-Apps/omnigrid/tree/main/adapters/react
 - **Issues:** https://github.com/KRZK-Apps/omnigrid/issues
 
