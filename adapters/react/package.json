@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/react",
-    "version": "0.1.46",
+    "version": "0.1.47",
     "description": "Fast, lightweight React data grid (100k+ rows) with 2D virtualization, grouping, sorting. Free & budget-friendly AG Grid alternative",
     "keywords": [
         "omnigrid",

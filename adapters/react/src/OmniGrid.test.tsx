@@ -5,6 +5,7 @@ import type { ColumnDef } from "@omnigrid/core";
 import { describe, expect, it } from "vitest";
 
 import { OmniGrid } from "./OmniGrid.js";
+import { resolveVerticalScrollbarWidth } from "./scrollbar.js";
 import type { GridProps } from "./types.js";
 
 interface Row {
@@ -54,6 +55,14 @@ describe("OmniGrid sizing", () => {
 });
 
 describe("OmniGrid scrolling", () => {
+    it("uses the measured scrollbar width instead of reserving an extra pixel", () => {
+        expect(resolveVerticalScrollbarWidth(15)).toBe(15);
+    });
+
+    it("reserves the default width when the native scrollbar has not been measured", () => {
+        expect(resolveVerticalScrollbarWidth(0)).toBe(16);
+    });
+
     it("allows header rows to use a height independent of body rows", () => {
         const html: string = renderGrid({
             columns: groupedColumns,

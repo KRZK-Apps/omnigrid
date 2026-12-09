@@ -71,6 +71,7 @@ import { OmnigridPortalContext, OmnigridPortalProvider, useOmnigridRootElement }
 import type { ReactColumnLeafDef } from "./reactColumnDef.js";
 import { createCellRoot } from "./reactRoot.js";
 import { getRowRenderParams } from "./rowRenderParams.js";
+import { resolveVerticalScrollbarWidth } from "./scrollbar.js";
 import {
     type ResolvedColumnPresentation,
     getColumnPresentationValues,
@@ -114,7 +115,6 @@ const SLOT_POSITIONS: SlotPosition[] = ["start", "center", "end"];
 const SCROLL_IDLE_WINDOW = 150;
 /** Speed in pixels per millisecond at which scroll updates are committed synchronously. */
 const FAST_SCROLL_VELOCITY: number = 2;
-const DEFAULT_VERTICAL_SCROLLBAR_WIDTH: number = 16;
 const FILL_ZERO_HEIGHT_FALLBACK: number = 300;
 const COLUMN_DRAG_TYPE = "application/x-omnigrid-column";
 
@@ -529,7 +529,7 @@ export function OmniGrid<T>({
         ? (overlayState.scope ?? (overlayState.type === "error" ? "full" : "bodyOnly"))
         : undefined;
     const verticalScrollbarWidth: number =
-        hasVerticalOverflow && !overlayScope ? Math.max(scrollbarInsets.right, DEFAULT_VERTICAL_SCROLLBAR_WIDTH) : 0;
+        hasVerticalOverflow && !overlayScope ? resolveVerticalScrollbarWidth(scrollbarInsets.right) : 0;
     const overlayBlocksHorizontalScroll: boolean = overlayState.type ? (overlayState.blockScroll ?? false) : false;
     const isFullOverlay: boolean = overlayScope === "full";
 
