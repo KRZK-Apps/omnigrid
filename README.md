@@ -105,6 +105,12 @@ grid.destroy();
 - Every package has its own `README.md` (usage, options) and `AI_INSTRUCTIONS.md` (dev rules).
 - Architecture documents live in the workspace `doc/` folder.
 
+## Templates
+
+| Template                                                                                              | Description                                                                                     |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Next.js Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-nextjs-admin-dashboard)     | A Next.js admin starter featuring a virtualized user grid, pinned columns, and row actions.     |
+
 ## Links
 
 - **Demo:** https://omnigrid.cc/
