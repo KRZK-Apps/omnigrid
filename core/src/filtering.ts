@@ -249,37 +249,43 @@ export function applyFilterModel<T>(data: T[], model: FilterModel, columns: Colu
  * Splits a quick filter query into comma-separated terms, trims whitespace,
  * and matches every row against the union of searchable columns.
  *
- * Terms are matched case-insensitively using `String.prototype.includes`.
- * A column participates when its `searchable` property is not `false`; the
- * column's `valueGetter` takes precedence over `field` when resolving the
- * cell value. An empty query returns the input array unchanged (same
- * reference) so callers can short-circuit.
+ * Comma-separated terms are alternatives; all whitespace-delimited words in a
+ * term must match somewhere across the searchable columns. Matching is
+ * case-insensitive using `String.prototype.includes`. A column participates
+ * when its `searchable` property is not `false`; the column's `valueGetter`
+ * takes precedence over `field` when resolving the cell value. An empty query
+ * returns the input array unchanged (same reference) so callers can short-circuit.
  *
  * @param data - Rows to filter.
  * @param query - The raw quick filter query (may contain commas).
  * @param columns - Column definitions used to resolve searchable columns.
- * @returns Rows matching at least one term in at least one searchable column.
+ * @returns Rows matching every word in at least one comma-separated term.
  * @api
  */
 export function applyQuickFilter<T>(data: T[], query: string, columns: ColumnDef<T>[]): T[] {
     const trimmed: string = query.trim();
     if (trimmed === "") return data;
 
-    const terms: string[] = trimmed
+    const termGroups: string[][] = trimmed
         .split(",")
-        .map((term) => term.trim().toLowerCase())
-        .filter((term) => term.length > 0);
-    if (terms.length === 0) return data;
+        .map((term: string) => term.trim().toLowerCase().split(/\s+/).filter((word: string) => word.length > 0))
+        .filter((words: string[]) => words.length > 0);
+    if (termGroups.length === 0) return data;
 
     const searchable: ColumnLeafDef<T>[] = flattenColumns(columns).filter((column) => column.searchable !== false);
     if (searchable.length === 0) return data;
 
-    return data.filter((row) =>
-        searchable.some((column) => {
+    return data.filter((row: T) => {
+        const values: string[] = [];
+        for (const column of searchable) {
             const value: unknown = getCellValue(row, column);
-            if (value === undefined || value === null) return false;
-            const text: string = String(value).toLowerCase();
-            return terms.some((term) => text.includes(term));
-        }),
-    );
+            if (value !== undefined && value !== null) {
+                values.push(String(value).toLowerCase());
+            }
+        }
+
+        return termGroups.some((words: string[]) =>
+            words.every((word: string) => values.some((value: string) => value.includes(word))),
+        );
+    });
 }

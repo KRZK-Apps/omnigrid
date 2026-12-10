@@ -237,6 +237,8 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                       border: `1px solid var(--omnigrid-grid-border)`,
                       borderRadius: popupBorderRadius,
                       padding: popupPadding,
+                      // The fixed-width day tracks can be wider than the date input trigger.
+                      minWidth: "max-content",
                       boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
                       fontSize: `calc(12px * ${scale})`,
                       fontFamily: "system-ui, -apple-system, sans-serif",
@@ -294,7 +296,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                       className: "omnigrid-date-picker-grid",
                       style: {
                           display: "grid",
-                          gridTemplateColumns: "repeat(7, 1fr)",
+                          gridTemplateColumns: `repeat(7, ${daySize})`,
                           gap: popupGap,
                       },
                   },
