@@ -8,9 +8,19 @@ interface Row {
     age: number | null;
 }
 
+interface SplitNameRow {
+    firstName: string;
+    lastName: string;
+}
+
 const columns: ColumnDef<Row>[] = [
     { id: "name", field: "name", width: 100 },
     { id: "age", field: "age", width: 100 },
+];
+
+const splitNameColumns: ColumnDef<SplitNameRow>[] = [
+    { id: "firstName", field: "firstName", width: 100 },
+    { id: "lastName", field: "lastName", width: 100 },
 ];
 
 const rows: Row[] = [
@@ -150,6 +160,17 @@ describe("applyQuickFilter", () => {
         expect(names(applyQuickFilter(rows, "Carol, 41", columns))).toEqual(["alfred", "Carol"]);
     });
 
+    it("matches all words in a phrase across separate searchable columns", () => {
+        const splitNames: SplitNameRow[] = [
+            { firstName: "Jordan", lastName: "Brown" },
+            { firstName: "Jordan", lastName: "Smith" },
+        ];
+
+        expect(applyQuickFilter(splitNames, "Jordan B", splitNameColumns)).toEqual([splitNames[0]]);
+        expect(applyQuickFilter(splitNames, "Jordan Brown", splitNameColumns)).toEqual([splitNames[0]]);
+        expect(applyQuickFilter(splitNames, "Jordan B, Smith", splitNameColumns)).toEqual(splitNames);
+    });
+
     it("completely ignores columns with searchable: false", () => {
         const colsWithNonSearchable: ColumnDef<Row>[] = [
             { id: "name", field: "name", width: 100, searchable: false },
@@ -194,6 +215,18 @@ describe("Grid quickFilter integration", () => {
         const grid = new Grid<Row>({ columns, data: rows, quickFilter: "alice, 25" });
         expect(grid.getQuickFilter()).toBe("alice, 25");
         expect(names(grid.getProcessedData())).toEqual(["Alice", "Bob"]);
+    });
+
+    it("matches a multi-word quick filter across separate name columns", () => {
+        const splitNames: SplitNameRow[] = [
+            { firstName: "Jordan", lastName: "Brown" },
+            { firstName: "Jordan", lastName: "Smith" },
+        ];
+        const grid: Grid<SplitNameRow> = new Grid<SplitNameRow>({ columns: splitNameColumns, data: splitNames });
+
+        grid.setQuickFilter("Jordan B");
+
+        expect(grid.getProcessedData()).toEqual([splitNames[0]]);
     });
 
     it("shows noMatchingRows when quick filter matches no rows", () => {

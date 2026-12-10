@@ -25,6 +25,11 @@ const testColumns: ColumnDef<Person>[] = [
     { id: "department", field: "department", header: "Department", width: 100, searchable: false },
 ];
 
+const splitNameColumns: ColumnDef<Person>[] = [
+    { id: "firstName", field: "firstName", header: "First Name", width: 100 },
+    { id: "lastName", field: "lastName", header: "Last Name", width: 100 },
+];
+
 const testData: Person[] = [
     { id: 1, firstName: "Alice", lastName: "Smith", role: "Engineer", department: "R&D" },
     { id: 2, firstName: "Bob", lastName: "Jones", role: "Designer", department: "UX" },
@@ -167,5 +172,21 @@ describe("QuickFilterPlugin", () => {
         expect(QuickFilterPlugin.matchesRow(testData[0], ["alice"], testColumns)).toBe(true);
         expect(QuickFilterPlugin.matchesRow(testData[0], ["r&d"], testColumns)).toBe(false); // searchable: false
         expect(QuickFilterPlugin.matchesRow(testData[0], ["smith"], testColumns)).toBe(true);
+        expect(QuickFilterPlugin.matchesRow(testData[0], ["alice"], [{ id: "department", field: "department", width: 100, searchable: false }])).toBe(
+            false,
+        );
+    });
+
+    it("matches phrase words across separate searchable columns", () => {
+        const jordanBrown: Person = {
+            id: 5,
+            firstName: "Jordan",
+            lastName: "Brown",
+            role: "Engineer",
+            department: "R&D",
+        };
+
+        expect(QuickFilterPlugin.matchesRow(jordanBrown, ["jordan b"], splitNameColumns)).toBe(true);
+        expect(QuickFilterPlugin.matchesRow(jordanBrown, ["jordan c"], splitNameColumns)).toBe(false);
     });
 });

@@ -1,6 +1,5 @@
 import type {
     ColumnDef,
-    ColumnLeafDef,
     GridApi,
     GridPlugin,
     SlotMount,
@@ -9,7 +8,7 @@ import type {
     SlotRenderContext,
     UIControlDescriptor,
 } from "@omnigrid/core";
-import { applyQuickFilter, flattenColumns, getCellValue } from "@omnigrid/core";
+import { applyQuickFilter, flattenColumns } from "@omnigrid/core";
 import type { QuickFilterPluginOptions, QuickFilterSlotName } from "./types.js";
 
 export type { QuickFilterPluginOptions, QuickFilterSlotName } from "./types.js";
@@ -205,25 +204,19 @@ export class QuickFilterPlugin<T> implements GridPlugin<T> {
     }
 
     /**
-     * Evaluates whether a row matches search terms across all searchable columns.
+     * Evaluates whether a row matches a comma-separated term across searchable columns.
+     * All words in one term must match, while each word may match a different column.
      * Ignores columns with `searchable: false` and evaluates `valueGetter` when present.
      * @param row - The data row to evaluate.
      * @param terms - Lower-cased search terms.
      * @param columns - Column definitions.
-     * @returns True if the row matches at least one term in at least one searchable column.
+     * @returns True if all words in at least one term match searchable column values.
      * @api
      */
     public static matchesRow<T>(row: T, terms: string[], columns: ColumnDef<T>[]): boolean {
         if (terms.length === 0) return true;
-        const searchable: ColumnLeafDef<T>[] = flattenColumns(columns).filter((column) => column.searchable !== false);
-        if (searchable.length === 0) return false;
-
-        return searchable.some((column) => {
-            const value: unknown = getCellValue(row, column);
-            if (value === undefined || value === null) return false;
-            const text: string = String(value).toLowerCase();
-            return terms.some((term: string) => text.includes(term));
-        });
+        if (!flattenColumns(columns).some((column) => column.searchable !== false)) return false;
+        return QuickFilterPlugin.filter([row], terms.join(","), columns).length > 0;
     }
 
     /**

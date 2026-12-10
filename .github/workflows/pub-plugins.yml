@@ -10,6 +10,7 @@ on:
                 default: column-filter
                 options:
                     - column-filter
+                    - quick-filter
                     - selection
             tag:
                 description: "npm dist-tag (for example: latest, next)"
@@ -50,6 +51,38 @@ jobs:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
+
+    publish-quick-filter:
+        if: ${{ inputs.package == 'quick-filter' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install quick-filter plugin dependencies
+              working-directory: plugins/base/quick-filter
+              run: npm install
+
+            - name: Test quick-filter plugin
+              working-directory: plugins/base/quick-filter
+              run: npm test
+
+            - name: Build quick-filter plugin
+              working-directory: plugins/base/quick-filter
+              run: npm run build
+
+            - name: Publish quick-filter plugin
+              working-directory: plugins/base/quick-filter
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-selection:
         if: ${{ inputs.package == 'selection' && github.ref == 'refs/heads/main' }}
