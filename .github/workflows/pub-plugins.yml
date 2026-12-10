@@ -66,9 +66,21 @@ jobs:
                   node-version: "24"
                   registry-url: "https://registry.npmjs.org"
 
+            - name: Install core dependencies
+              working-directory: core
+              run: npm install --package-lock=false
+
+            - name: Build core package
+              working-directory: core
+              run: npm run build
+
             - name: Install quick-filter plugin dependencies
               working-directory: plugins/base/quick-filter
               run: npm install
+
+            - name: Link local core package
+              working-directory: plugins/base/quick-filter
+              run: npm install --no-save --package-lock=false ../../../core
 
             - name: Test quick-filter plugin
               working-directory: plugins/base/quick-filter
