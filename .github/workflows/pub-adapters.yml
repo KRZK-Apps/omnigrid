@@ -83,13 +83,13 @@ jobs:
             - name: Install style dependencies and build
               working-directory: style
               run: |
-                  npm ci
+                  npm install
                   npm run build
 
             - name: Install default theme dependencies and build
               working-directory: themes/default
               run: |
-                  npm ci
+                  npm install
                   npm run build
 
             - name: Install Svelte adapter dependencies
