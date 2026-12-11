@@ -1,0 +1,65 @@
+{
+    "name": "@omnigrid/svelte",
+    "version": "0.1.0",
+    "description": "Svelte 5 adapter for OmniGrid",
+    "keywords": [
+        "omnigrid",
+        "svelte",
+        "svelte5",
+        "data-grid",
+        "virtualized-table",
+        "virtual-scroll",
+        "typescript"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/KRZK-Apps/omnigrid.git",
+        "directory": "adapters/svelte"
+    },
+    "homepage": "https://github.com/KRZK-Apps/omnigrid/tree/main/adapters/svelte#readme",
+    "bugs": {
+        "url": "https://github.com/KRZK-Apps/omnigrid/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "svelte": "./dist/index.js",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "svelte": "./dist/index.js",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+        "check": "svelte-check --tsconfig ./tsconfig.json",
+        "lint": "npm run check",
+        "test": "vitest run",
+        "prebuild": "npm --prefix ../../core run build && npm --prefix ../../style run build && npm --prefix ../../themes/default run build",
+        "build": "npm run clean && svelte-package -i src -o dist",
+        "prepublishOnly": "npm run build"
+    },
+    "dependencies": {
+        "@omnigrid/core": "^0.1.0",
+        "@omnigrid/default-theme": "^0.1.0",
+        "@omnigrid/style": "^0.1.0"
+    },
+    "devDependencies": {
+        "@sveltejs/package": "^2.3.11",
+        "@sveltejs/vite-plugin-svelte": "^5.0.0",
+        "happy-dom": "^21.0.4",
+        "svelte": "^5.0.0",
+        "svelte-check": "^4.1.4",
+        "typescript": "^5.9.3",
+        "vite": "^6.0.0",
+        "vitest": "^5.1.2"
+    },
+    "peerDependencies": {
+        "svelte": "^5.0.0"
+    }
+}

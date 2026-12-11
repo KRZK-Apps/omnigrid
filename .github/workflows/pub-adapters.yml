@@ -7,9 +7,10 @@ on:
                 description: "Package to publish"
                 type: choice
                 required: true
-                default: react
-                options:
-                    - react
+            default: react
+            options:
+                - react
+                - svelte
             tag:
                 description: "npm dist-tag (for example: latest, next)"
                 type: string
@@ -55,6 +56,60 @@ jobs:
 
             - name: Publish React adapter
               working-directory: adapters/react
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-svelte:
+        if: ${{ inputs.package == 'svelte' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install core dependencies and build
+              working-directory: core
+              run: |
+                  npm ci
+                  npm run build
+
+            - name: Install style dependencies and build
+              working-directory: style
+              run: |
+                  npm ci
+                  npm run build
+
+            - name: Install default theme dependencies and build
+              working-directory: themes/default
+              run: |
+                  npm ci
+                  npm run build
+
+            - name: Install Svelte adapter dependencies
+              working-directory: adapters/svelte
+              run: npm ci
+
+            - name: Link local packages
+              working-directory: adapters/svelte
+              run: npm install --no-save --package-lock=false ../../core ../../style ../../themes/default
+
+            - name: Test Svelte adapter
+              working-directory: adapters/svelte
+              run: npm test
+
+            - name: Build Svelte adapter
+              working-directory: adapters/svelte
+              run: npm run build
+
+            - name: Publish Svelte adapter
+              working-directory: adapters/svelte
               env:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"

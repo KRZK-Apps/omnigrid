@@ -1,0 +1,2447 @@
+<script lang="ts" generics="T">
+    import { mount, onMount, unmount } from "svelte";
+    import {
+        DomPool,
+        flattenColumns,
+        getCellValue,
+        isActiveCondition,
+        type CellRenderParams,
+        type ColumnHeaderExtension,
+        type ColumnHeaderExtensionPosition,
+        type ColumnDef,
+        type ColumnGroupDef,
+        type ColumnLeafDef,
+        type FilterModel,
+        type Grid,
+        type GridState,
+        type GroupRowNode,
+        type HeaderRenderParams,
+        type GroupRowRenderParams,
+        type HeaderGroupRenderParams,
+        type HeaderStyle,
+        type OverlayComponentProps,
+        type OverlayScope,
+        type OverlayState,
+        type OverlayType,
+        type PooledRow,
+        type RowClickEvent,
+        type RowId,
+        type RowRenderParams,
+        type RowStyle,
+        type UIPopupDescriptor,
+        type SlotMount,
+        type SlotName,
+        type SlotPosition,
+        type SlotRenderContext,
+        type SlotNodeContent,
+        type ViewportData,
+    } from "@omnigrid/core";
+    import type { Component, Snippet } from "svelte";
+    import SnippetRenderer from "./SnippetRenderer.svelte";
+    import { computeGroupSegments } from "./groupHeader.js";
+    import type {
+        SvelteCellTooltipParams,
+        SvelteCellTooltipRenderContext,
+        SvelteCellTooltipRenderer,
+        SvelteColumnLeafDef,
+        SvelteControlRendererParams,
+        OmniGridProps,
+        SvelteOverlayRenderer,
+        SvelteSlotComponentParams,
+        SvelteSlotComponentRegistry,
+    } from "./types.js";
+    import { materializeSlotContent } from "./slotContent.js";
+    import { useGrid } from "./useGrid.svelte.js";
+
+    const COLUMN_DRAG_TYPE: string = "application/x-omnigrid-column";
+
+    interface MountedSnippet<TParams> {
+        update(snippet: Snippet<[TParams]>, params: TParams): void;
+        dispose(): void;
+    }
+
+    interface SnippetRendererProps<TParams> {
+        version: number;
+        getSnippet: () => Snippet<[TParams]>;
+        getParams: () => TParams;
+    }
+
+    interface ScrollSample {
+        top: number;
+        left: number;
+        time: number;
+        velocity: number;
+    }
+
+    interface PooledCell<T> {
+        element: HTMLDivElement;
+        content: HTMLDivElement;
+        snippet: MountedSnippet<CellRenderParams<T>> | null;
+        groupSnippet: MountedSnippet<GroupRowRenderParams<T>> | null;
+    }
+
+    interface ResolvedCellContent<T> {
+        content: unknown;
+        params?: CellRenderParams<T>;
+        groupParams?: GroupRowRenderParams<T>;
+        paddingLeft?: number;
+    }
+
+    interface PoolLayer<T> {
+        rowsLayer: HTMLDivElement | null;
+        columns: ViewportData<T>["columns"];
+        originX: number;
+        width: number;
+        pool: DomPool<unknown> | null;
+        revision: number;
+        data: unknown[] | null;
+        columnsKey: string;
+    }
+
+    interface CellTooltipOptions {
+        renderer?: SvelteCellTooltipRenderer;
+        className?: string;
+    }
+
+    let {
+        options,
+        height = 400,
+        className = "",
+        ariaLabel = "Data grid",
+        style = "",
+        onGridReady,
+    }: OmniGridProps<T> = $props();
+
+    // The effect below applies changed prop references to this initial core instance.
+    // svelte-ignore state_referenced_locally
+    const controller = useGrid(options);
+    const grid: Grid<T> = controller.grid;
+    let gridState: GridState<T> = $derived(controller.state);
+
+    let horizontalViewport: HTMLDivElement;
+    let verticalViewport: HTMLDivElement;
+    let headerViewport: HTMLDivElement;
+    let headerRow: HTMLDivElement;
+    let leftHeaderPane: HTMLDivElement;
+    let centralHeaderPane: HTMLDivElement;
+    let rightHeaderPane: HTMLDivElement;
+    let rowContent: HTMLDivElement;
+    let viewportContainer: HTMLDivElement;
+    let leftRowsPane: HTMLDivElement;
+    let centralRowsPane: HTMLDivElement;
+    let rightRowsPane: HTMLDivElement;
+    let leftRowsLayer: HTMLDivElement;
+    let rowsLayer: HTMLDivElement;
+    let rightRowsLayer: HTMLDivElement;
+    let verticalSpacer: HTMLDivElement;
+    let topSlot: HTMLDivElement;
+    let bottomSlot: HTMLDivElement;
+    let leftSlot: HTMLDivElement;
+    let rightSlot: HTMLDivElement;
+    let bodyTopSlot: HTMLDivElement;
+    let bodyBottomSlot: HTMLDivElement;
+    let bodyOverlay: HTMLDivElement;
+    let fullOverlay: HTMLDivElement;
+    let rootElement: HTMLDivElement;
+    let mounted: boolean = $state(false);
+    let refreshPopup: (() => void) | null = null;
+
+    const layers: { left: PoolLayer<T>; center: PoolLayer<T>; right: PoolLayer<T> } = {
+        left: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        center: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        right: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+    };
+    let headerColumnsKey: string = "";
+    let currentScrollTop: number = 0;
+    let frameId: number = 0;
+    let heightFlushFrameId: number = 0;
+    let anchorFlushTimerId: number = 0;
+    let lastScrollTime: number = 0;
+    let pendingHeightCount: number = 0;
+    let pendingHeightCorrection: number = 0;
+    let pendingAnchorCorrection: number = 0;
+    let scrollSample: ScrollSample = { top: 0, left: 0, time: 0, velocity: 0 };
+    let previousGroupViews: ViewportData<T>["columnGroups"] = [];
+    const boundRows: WeakMap<object, PooledRow<unknown>> = new WeakMap();
+    const rowResizeObservers: WeakMap<object, ResizeObserver> = new WeakMap();
+    const rowMeasureVersions: WeakMap<object, number> = new WeakMap();
+    const appliedRowStyleKeys: WeakMap<object, string[]> = new WeakMap();
+    const pooledCellsByRow: WeakMap<object, PooledCell<T>[]> = new WeakMap();
+    const appliedCellStyleKeys: WeakMap<HTMLDivElement, string[]> = new WeakMap();
+    const activeSnippetDisposers: Set<() => void> = new Set();
+    const slotSnippetDisposers: Set<() => void> = new Set();
+    const slotControlDisposers: Set<() => void> = new Set();
+    const headerExtensionSnippetDisposers: Set<() => void> = new Set();
+    const headerExtensionControlDisposers: Set<() => void> = new Set();
+    let headerSnippetMounts: MountedSnippet<ColumnDef<T>>[] = [];
+    let headerExtensionsSnapshot: ColumnHeaderExtension<T>[] = [];
+    let previousHeaderRenderers: Array<ColumnLeafDef<T>["headerRenderer"]> = [];
+    let previousGroupHeaderRenderers: Array<ColumnGroupDef<T>["headerRenderer"]> = [];
+    let activeOverlaySnippet: MountedSnippet<OverlayComponentProps<T>> | null = null;
+    let activeOverlaySnippetDefinition: Snippet<[OverlayComponentProps<T>]> | null = null;
+    let activeOverlayTarget: HTMLDivElement | null = null;
+    let activeOverlayState: OverlayState | null = null;
+    let activeOverlayGridState: GridState<T> | null = null;
+    let activeOverlayRenderers: SvelteGridOptions<T>["overlayComponents"] = undefined;
+    let tooltipColumns: GridState<T>["columns"] | null = null;
+    const columnTooltipOptions: Map<string, CellTooltipOptions> = new Map();
+    let filterModelSnapshot: FilterModel = {};
+    const FAST_SCROLL_VELOCITY: number = 2;
+    const SCROLL_IDLE_WINDOW: number = 150;
+
+    let rootStyle: string = $derived(`height: ${typeof height === "number" ? `${height}px` : height}; ${style}`);
+
+    function mountSnippet<TParams>(
+        target: HTMLElement,
+        snippet: Snippet<[TParams]>,
+        params: TParams,
+    ): MountedSnippet<TParams> {
+        let currentSnippet: Snippet<[TParams]> = snippet;
+        let currentParams: TParams = params;
+        const props: {
+            version: number;
+            getSnippet: () => Snippet<[TParams]>;
+            getParams: () => TParams;
+        } = $state({
+            version: 0,
+            getSnippet: () => currentSnippet,
+            getParams: () => currentParams,
+        });
+        const component: Component<SnippetRendererProps<TParams>> =
+            SnippetRenderer as Component<SnippetRendererProps<TParams>>;
+        const instance: ReturnType<typeof mount> = mount(component, { target, props });
+        let disposed: boolean = false;
+
+        function update(nextSnippet: Snippet<[TParams]>, nextParams: TParams): void {
+            currentSnippet = nextSnippet;
+            currentParams = nextParams;
+            props.version += 1;
+        }
+
+        function dispose(): void {
+            if (disposed) return;
+            disposed = true;
+            activeSnippetDisposers.delete(dispose);
+            void unmount(instance);
+        }
+
+        activeSnippetDisposers.add(dispose);
+        return { update, dispose };
+    }
+
+    function isSnippet<TParams>(content: unknown): content is Snippet<[TParams]> {
+        return typeof content === "function";
+    }
+
+    function rowParams(row: PooledRow<unknown>): RowRenderParams<T> {
+        if (isGroupRow(row.data)) {
+            return { id: row.rowId, index: row.index, rowType: "group", isCollapsedGroup: false };
+        }
+
+        const data: T = getLeafData(row.data) as T;
+        return {
+            id: row.rowId,
+            index: row.index,
+            rowType: "leaf",
+            data,
+            isCollapsedGroup: isRecord(row.data) && row.data.collapsedGroup !== undefined,
+        };
+    }
+
+    function isRecord(value: unknown): value is Record<string, unknown> {
+        return typeof value === "object" && value !== null;
+    }
+
+    function getColumnTooltipOptions(columnId: string): CellTooltipOptions | undefined {
+        const columns: GridState<T>["columns"] = grid.getState().columns;
+        if (tooltipColumns !== columns) {
+            tooltipColumns = columns;
+            columnTooltipOptions.clear();
+            for (const column of flattenColumns(columns)) {
+                const tooltipColumn: SvelteColumnLeafDef<T> = column as SvelteColumnLeafDef<T>;
+                if (
+                    tooltipColumn.cellTooltipRenderer !== undefined ||
+                    tooltipColumn.cellTooltipClassName !== undefined
+                ) {
+                    columnTooltipOptions.set(column.id, {
+                        renderer: tooltipColumn.cellTooltipRenderer,
+                        className: tooltipColumn.cellTooltipClassName,
+                    });
+                }
+            }
+        }
+        return columnTooltipOptions.get(columnId);
+    }
+
+    function isColumnFiltered(column: ColumnLeafDef<T>): boolean {
+        const entry = filterModelSnapshot[column.id] ?? (column.field ? filterModelSnapshot[String(column.field)] : undefined);
+        return entry?.conditions.some(isActiveCondition) ?? false;
+    }
+
+    function isOverflowed(element: HTMLElement): boolean {
+        if (element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight) return true;
+        if (getComputedStyle(element).textOverflow !== "ellipsis") return false;
+        const range: Range = document.createRange();
+        range.selectNodeContents(element);
+        const textWidth: number = range.getBoundingClientRect().width;
+        const containerWidth: number = element.getBoundingClientRect().width;
+        return textWidth - containerWidth > 1;
+    }
+
+    function isGroupRow(value: unknown): value is GroupRowNode<T> {
+        return (
+            isRecord(value) &&
+            value.type === "group" &&
+            typeof value.id === "string" &&
+            typeof value.key === "string" &&
+            typeof value.field === "string" &&
+            typeof value.level === "number" &&
+            typeof value.expanded === "boolean" &&
+            typeof value.childrenCount === "number" &&
+            isRecord(value.aggregations)
+        );
+    }
+
+    function getLeafData(value: unknown): unknown {
+        if (isRecord(value) && value.type === "leaf" && "data" in value) return value.data;
+        return value;
+    }
+
+    function cssPropertyName(property: string): string {
+        return property.replace(/[A-Z]/g, (character: string) => `-${character.toLowerCase()}`);
+    }
+
+    function applyStyles(element: HTMLElement, styles: RowStyle | undefined): string[] {
+        const appliedKeys: string[] = [];
+        if (!styles) return appliedKeys;
+        for (const [property, value] of Object.entries(styles)) {
+            if (value === undefined) continue;
+            const cssProperty: string = cssPropertyName(property);
+            element.style.setProperty(cssProperty, String(value));
+            appliedKeys.push(cssProperty);
+        }
+        return appliedKeys;
+    }
+
+    function setContent(element: HTMLElement, content: unknown): void {
+        element.replaceChildren();
+        if (content === null || content === undefined || content === false || content === true) return;
+
+        if (typeof content === "string" || typeof content === "number") {
+            element.textContent = String(content);
+            return;
+        }
+        if (typeof Node !== "undefined" && content instanceof Node) {
+            element.appendChild(content);
+            return;
+        }
+
+        throw new TypeError(
+            "The Svelte adapter supports scalar cell content, DOM Nodes, and Svelte snippet renderers.",
+        );
+    }
+
+    function renderIcon(icon: SlotNodeContent<T>): Element {
+        if (icon.type !== "node") {
+            throw new TypeError("The Svelte adapter can only render DOM icons.");
+        }
+        const element: Element = document.createElementNS("http://www.w3.org/2000/svg", icon.tag);
+        for (const [name, value] of Object.entries(icon.attrs ?? {})) {
+            if (value !== undefined) element.setAttribute(name, String(value));
+        }
+        for (const child of icon.children ?? []) {
+            if (isRecord(child) && child.type === "node" && typeof child.tag === "string") {
+                element.appendChild(renderIcon(child as SlotNodeContent<T>));
+            } else if (typeof child === "string" || typeof child === "number") {
+                element.appendChild(document.createTextNode(String(child)));
+            } else if (typeof Node !== "undefined" && child instanceof Node) {
+                element.appendChild(child);
+            }
+        }
+        return element;
+    }
+
+    function getGroupColumnRole(
+        column: ColumnLeafDef<T>,
+        groupBy: string[],
+        mode: "single" | "perLevel",
+    ): { isGroupColumn: boolean; level: number | null } {
+        const matches = (field: string): boolean => column.id === field || column.field === field;
+        if (groupBy.length === 0) return { isGroupColumn: false, level: null };
+        if (mode === "single") {
+            return matches(groupBy[0] ?? "")
+                ? { isGroupColumn: true, level: null }
+                : { isGroupColumn: false, level: null };
+        }
+        for (let level: number = 0; level < groupBy.length; level += 1) {
+            if (matches(groupBy[level] ?? "")) return { isGroupColumn: true, level };
+        }
+        return { isGroupColumn: false, level: null };
+    }
+
+    function createGroupCellContent(node: GroupRowNode<T>, column: ColumnLeafDef<T>): HTMLElement | undefined {
+        const state: GridState<T> = grid.getState();
+        const groupBy: string[] = state.groupBy ?? [];
+        const mode: "single" | "perLevel" = state.groupColumnMode ?? "single";
+        const role = getGroupColumnRole(column, groupBy, mode);
+        if (role.isGroupColumn) {
+            if (mode === "perLevel" && role.level !== node.level) return document.createElement("span");
+            const content: HTMLSpanElement = document.createElement("span");
+            content.className = "omnigrid-group-cell-content";
+            content.style.paddingLeft = mode === "single" ? `${node.level * 20}px` : "0";
+            const toggle: HTMLButtonElement = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "omnigrid-icon-button";
+            toggle.dataset.omnigridGroupToggle = "";
+            toggle.setAttribute("aria-label", `${node.expanded ? "Collapse" : "Expand"} ${String(node.key)} group`);
+            toggle.setAttribute("aria-expanded", String(node.expanded));
+            toggle.addEventListener("click", (event: MouseEvent) => {
+                event.stopPropagation();
+                toggleGroup(node.id);
+            });
+            toggle.appendChild(renderIcon(grid.icons.get(node.expanded ? "chevron-down" : "chevron-right")));
+            content.appendChild(toggle);
+            const label: HTMLSpanElement = document.createElement("span");
+            label.className = "omnigrid-group-cell-label omnigrid-cell-truncated";
+            label.textContent = node.key;
+            content.appendChild(label);
+            if (state.showChildCount !== false) {
+                const count: HTMLSpanElement = document.createElement("span");
+                count.className = "omnigrid-group-cell-count";
+                count.textContent = `(${node.childrenCount})`;
+                content.appendChild(count);
+            }
+            return content;
+        }
+        return undefined;
+    }
+
+    function toggleGroup(groupId: string): void {
+        const method: unknown = grid.methods.toggleGroup;
+        if (typeof method !== "function") {
+            throw new Error("Cannot toggle group: the grid does not expose a group toggle method.");
+        }
+        method.call(grid, groupId);
+    }
+
+    function getOverlayScope(overlay: OverlayState): OverlayScope | undefined {
+        if (overlay.type === null) return undefined;
+        return overlay.scope ?? (overlay.type === "error" ? "full" : "bodyOnly");
+    }
+
+    function extractOverlayMessage(payload: unknown, fallback: string): string {
+        if (typeof payload === "string") return payload;
+        if (payload instanceof Error) return payload.message;
+        if (isRecord(payload) && "message" in payload) return String(payload.message);
+        return fallback;
+    }
+
+    function callOverlayRenderer(renderer: SvelteOverlayRenderer<T>, params: OverlayComponentProps<T>): unknown {
+        if (renderer.length >= 2) {
+            const legacyRenderer: (payload: unknown, state: GridState<T>) => unknown = renderer as (
+                payload: unknown,
+                state: GridState<T>,
+            ) => unknown;
+            return legacyRenderer(params.payload, params.state);
+        }
+        const propsRenderer: (params: OverlayComponentProps<T>) => unknown = renderer as (
+            params: OverlayComponentProps<T>,
+        ) => unknown;
+        return propsRenderer(params);
+    }
+
+    function createOverlayIcon(type: OverlayType): SVGSVGElement | null {
+        const svg: SVGSVGElement = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "omnigrid-overlay-icon");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+
+        const elements: Array<{ tag: string; attributes: Record<string, string> }> =
+            type === "noRows"
+                ? [
+                      { tag: "path", attributes: { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" } },
+                      { tag: "polyline", attributes: { points: "14 2 14 8 20 8" } },
+                      { tag: "line", attributes: { x1: "8", y1: "13", x2: "16", y2: "13" } },
+                      { tag: "line", attributes: { x1: "8", y1: "17", x2: "16", y2: "17" } },
+                  ]
+                : type === "noMatchingRows"
+                  ? [
+                        { tag: "circle", attributes: { cx: "11", cy: "11", r: "8" } },
+                        { tag: "line", attributes: { x1: "21", y1: "21", x2: "15.657", y2: "15.657" } },
+                        { tag: "circle", attributes: { cx: "11", cy: "11", r: "1" } },
+                        { tag: "line", attributes: { x1: "8", y1: "8", x2: "8.5", y2: "8.5" } },
+                    ]
+                  : type === "error"
+                    ? [
+                          { tag: "circle", attributes: { cx: "12", cy: "12", r: "10" } },
+                          { tag: "line", attributes: { x1: "15", y1: "9", x2: "9", y2: "15" } },
+                          { tag: "line", attributes: { x1: "9", y1: "9", x2: "15", y2: "15" } },
+                      ]
+                    : [];
+        if (elements.length === 0) return null;
+        for (const definition of elements) {
+            const element: Element = document.createElementNS("http://www.w3.org/2000/svg", definition.tag);
+            for (const [name, value] of Object.entries(definition.attributes)) element.setAttribute(name, value);
+            svg.appendChild(element);
+        }
+        return svg;
+    }
+
+    function createDefaultOverlayContent(overlay: OverlayState): HTMLElement | null {
+        if (overlay.type === null || overlay.type === "custom") return null;
+        const content: HTMLDivElement = document.createElement("div");
+        content.className = "omnigrid-overlay-content";
+
+        if (overlay.type === "loading") {
+            const spinner: HTMLDivElement = document.createElement("div");
+            spinner.className = "omnigrid-overlay-spinner";
+            spinner.setAttribute("aria-label", "Loading");
+            content.appendChild(spinner);
+        } else {
+            const icon: SVGSVGElement | null = createOverlayIcon(overlay.type);
+            if (icon) content.appendChild(icon);
+        }
+
+        const fallback: string =
+            overlay.type === "loading"
+                ? "Loading…"
+                : overlay.type === "noRows"
+                  ? "No data to display"
+                  : overlay.type === "noMatchingRows"
+                    ? "No matching rows found"
+                    : "An error occurred";
+        const label: HTMLSpanElement = document.createElement("span");
+        label.className = "omnigrid-overlay-text";
+        label.textContent = overlay.message ?? extractOverlayMessage(overlay.payload, fallback);
+        if (overlay.type === "error") label.setAttribute("role", "alert");
+        content.appendChild(label);
+        return content;
+    }
+
+    function resolveOverlayContent(overlay: OverlayState, state: GridState<T>): unknown {
+        if (overlay.type === null) return null;
+        const params: OverlayComponentProps<T> = {
+            type: overlay.type,
+            message: overlay.message,
+            payload: overlay.payload,
+            state,
+        };
+        if (typeof overlay.component === "function") {
+            return callOverlayRenderer(overlay.component as SvelteOverlayRenderer<T>, params);
+        }
+        if (overlay.component !== undefined && typeof overlay.component !== "string") {
+            throw new TypeError("Svelte overlay components must be renderer callbacks or string keys.");
+        }
+        const rendererKey: string = typeof overlay.component === "string" ? overlay.component : overlay.type;
+        const renderer = options.overlayComponents?.[rendererKey] ?? options.overlayComponents?.[overlay.type];
+        if (renderer) {
+            return callOverlayRenderer(renderer, params);
+        }
+        if (overlay.component !== undefined) return overlay.payload;
+        return createDefaultOverlayContent(overlay);
+    }
+
+    function disposeOverlaySnippet(): void {
+        activeOverlaySnippet?.dispose();
+        activeOverlaySnippet = null;
+        activeOverlaySnippetDefinition = null;
+        activeOverlayTarget = null;
+    }
+
+    function syncOverlay(overlay: OverlayState, headerHeight: number, scrollbarWidth: number): void {
+        const scope: OverlayScope | undefined = getOverlayScope(overlay);
+        const isBodyOverlay: boolean = overlay.type !== null && scope === "bodyOnly";
+        const isFullOverlay: boolean = overlay.type !== null && scope === "full";
+        bodyOverlay.style.display = isBodyOverlay ? "flex" : "none";
+        bodyOverlay.style.left = "0";
+        bodyOverlay.style.right = `${scrollbarWidth}px`;
+        bodyOverlay.style.top = `${headerHeight}px`;
+        bodyOverlay.style.bottom = "0";
+        bodyOverlay.style.position = "absolute";
+        bodyOverlay.style.pointerEvents = "auto";
+        bodyOverlay.style.zIndex = "4";
+        fullOverlay.style.display = isFullOverlay ? "flex" : "none";
+
+        if (overlay.type === null) {
+            disposeOverlaySnippet();
+            activeOverlayState = null;
+            activeOverlayGridState = null;
+            activeOverlayRenderers = undefined;
+            bodyOverlay.replaceChildren();
+            fullOverlay.replaceChildren();
+            return;
+        }
+
+        const target: HTMLDivElement = isFullOverlay ? fullOverlay : bodyOverlay;
+        const state: GridState<T> = grid.getState();
+        if (
+            activeOverlayTarget === target &&
+            activeOverlayState === overlay &&
+            activeOverlayGridState === state &&
+            activeOverlayRenderers === options.overlayComponents
+        ) {
+            return;
+        }
+        if (activeOverlayTarget !== target) {
+            const previousTarget: HTMLDivElement | null = activeOverlayTarget;
+            disposeOverlaySnippet();
+            previousTarget?.replaceChildren();
+        }
+        const rendered: unknown = resolveOverlayContent(overlay, state);
+        if (isSnippet<OverlayComponentProps<T>>(rendered)) {
+            const params: OverlayComponentProps<T> = {
+                type: overlay.type,
+                message: overlay.message,
+                payload: overlay.payload,
+                state,
+            };
+            if (activeOverlaySnippet && activeOverlayTarget === target && activeOverlaySnippetDefinition === rendered) {
+                activeOverlaySnippet.update(rendered, params);
+            } else {
+                disposeOverlaySnippet();
+                target.replaceChildren();
+                activeOverlaySnippet = mountSnippet(target, rendered, params);
+                activeOverlaySnippetDefinition = rendered;
+                activeOverlayTarget = target;
+            }
+        } else {
+            disposeOverlaySnippet();
+            setContent(target, rendered);
+            activeOverlayTarget = target;
+        }
+        activeOverlayState = overlay;
+        activeOverlayGridState = state;
+        activeOverlayRenderers = options.overlayComponents;
+    }
+
+    function hasSlotContent(content: unknown): boolean {
+        if (content === null || content === undefined || typeof content === "boolean" || content === "") return false;
+        if (Array.isArray(content)) return content.some((child) => hasSlotContent(child));
+        return true;
+    }
+
+    function mountSlotSnippet<TParams>(target: HTMLElement, snippet: Snippet<[TParams]>, params: TParams): void {
+        const mountedSnippet: MountedSnippet<TParams> = mountSnippet(target, snippet, params);
+        const dispose: () => void = () => {
+            mountedSnippet.dispose();
+            slotSnippetDisposers.delete(dispose);
+        };
+        slotSnippetDisposers.add(dispose);
+    }
+
+    function registerSlotControlCleanup(dispose: () => void): void {
+        slotControlDisposers.add(dispose);
+    }
+
+    function mountHeaderExtensionSnippet<TParams>(
+        target: HTMLElement,
+        snippet: Snippet<[TParams]>,
+        params: TParams,
+    ): void {
+        const mountedSnippet: MountedSnippet<TParams> = mountSnippet(target, snippet, params);
+        headerExtensionSnippetDisposers.add(() => mountedSnippet.dispose());
+    }
+
+    function registerHeaderExtensionControlCleanup(dispose: () => void): void {
+        headerExtensionControlDisposers.add(dispose);
+    }
+
+    function renderSlotMount(mount: SlotMount<T>, context: SlotRenderContext<T>, target: HTMLElement): boolean {
+        const provided: unknown = typeof mount.content === "function" ? mount.content(context) : mount.content;
+        let content: unknown = provided;
+        let componentParams: SvelteSlotComponentParams<T> | undefined;
+        let contextParams: SlotRenderContext<T> | undefined = context;
+        if (isRecord(provided) && provided.type === "component" && typeof provided.kind === "string") {
+            const renderer: SvelteSlotComponentRegistry<T>[string] | undefined = options.slotComponents?.[provided.kind];
+            if (renderer) {
+                componentParams = { payload: provided.payload, context };
+                contextParams = undefined;
+                content = renderer(provided.payload, context);
+            } else {
+                content = provided.payload;
+            }
+        }
+        if (!hasSlotContent(content)) return false;
+        if (isSnippet<SvelteSlotComponentParams<T>>(content) && componentParams) {
+            mountSlotSnippet(target, content, componentParams);
+            return true;
+        }
+        if (isSnippet<SlotRenderContext<T>>(content) && contextParams) {
+            mountSlotSnippet(target, content, contextParams);
+            return true;
+        }
+        const node: Node | null = materializeSlotContent(
+            content,
+            context,
+            grid,
+            options.slotComponents ?? {},
+            options.controlRenderers,
+            mountSlotSnippet,
+            undefined,
+            registerSlotControlCleanup,
+        );
+        if (node) target.appendChild(node);
+        return node !== null;
+    }
+
+    function syncSlot(
+        slot: Exclude<SlotName, "down">,
+        target: HTMLDivElement,
+        headerHeight: number,
+        scrollbarWidth: number,
+    ): void {
+        const mounts: SlotMount<T>[] = grid.getSlotMounts(slot);
+        target.replaceChildren();
+        target.className = `omnigrid-slot omnigrid-slot-${slot}`;
+        if (slot === "bodyTop") {
+            target.style.top = `${headerHeight}px`;
+            target.style.right = `${scrollbarWidth}px`;
+        } else if (slot === "bodyBottom") {
+            target.style.bottom = "0";
+            target.style.right = `${scrollbarWidth}px`;
+        } else {
+            target.style.removeProperty("top");
+            target.style.removeProperty("right");
+            target.style.removeProperty("bottom");
+        }
+
+        const context: SlotRenderContext<T> = { api: grid, state: grid.getState(), slot };
+        const positions: SlotPosition[] = ["start", "center", "end"];
+        for (const position of positions) {
+            const groupMounts: SlotMount<T>[] = mounts.filter((item) => item.position === position);
+            if (groupMounts.length === 0) continue;
+            const group: HTMLDivElement = document.createElement("div");
+            group.className = `omnigrid-slot-item-group omnigrid-slot-pos-${position}`;
+            for (const mount of groupMounts) {
+                const item: HTMLDivElement = document.createElement("div");
+                item.className = "omnigrid-slot-item";
+                item.dataset.slotMountId = mount.id;
+                if (renderSlotMount(mount, context, item)) group.appendChild(item);
+            }
+            if (group.childElementCount > 0) target.appendChild(group);
+        }
+        target.style.display = target.childElementCount > 0 ? "flex" : "none";
+    }
+
+    function syncSlots(): void {
+        if (!mounted || !topSlot || !bottomSlot || !leftSlot || !rightSlot || !bodyTopSlot || !bodyBottomSlot) return;
+        const active: Element | null = document.activeElement;
+        const activeControlId: string | undefined =
+            active instanceof HTMLElement ? active.dataset.omnigridControlId : undefined;
+        const selectionStart: number | null =
+            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
+                ? active.selectionStart
+                : null;
+        const selectionEnd: number | null =
+            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
+                ? active.selectionEnd
+                : null;
+        for (const dispose of slotSnippetDisposers) dispose();
+        slotSnippetDisposers.clear();
+        for (const dispose of slotControlDisposers) dispose();
+        slotControlDisposers.clear();
+
+        const overlay: OverlayState = grid.getState().overlay;
+        const scrollbarWidth: number =
+            overlay.type !== null ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
+        const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
+        const targets: Array<{ slot: Exclude<SlotName, "down">; element: HTMLDivElement }> = [
+            { slot: "top", element: topSlot },
+            { slot: "left", element: leftSlot },
+            { slot: "right", element: rightSlot },
+            { slot: "bodyTop", element: bodyTopSlot },
+            { slot: "bodyBottom", element: bodyBottomSlot },
+            { slot: "bottom", element: bottomSlot },
+        ];
+        for (const entry of targets) syncSlot(entry.slot, entry.element, headerHeight, scrollbarWidth);
+
+        if (activeControlId) {
+            const controls: HTMLElement[] = targets.flatMap((entry) =>
+                Array.from(entry.element.querySelectorAll<HTMLElement>("[data-omnigrid-control-id]")),
+            );
+            const restored: HTMLElement | undefined = controls.find(
+                (element) => element.dataset.omnigridControlId === activeControlId,
+            );
+            if (restored) {
+                restored.focus({ preventScroll: true });
+                if (
+                    restored instanceof HTMLInputElement &&
+                    selectionStart !== null &&
+                    selectionEnd !== null &&
+                    (restored.type === "text" || restored.type === "search")
+                ) {
+                    restored.setSelectionRange(selectionStart, selectionEnd);
+                }
+            }
+        }
+    }
+
+    function resolveCellContent(
+        row: PooledRow<unknown>,
+        column: ColumnLeafDef<T>,
+    ): ResolvedCellContent<T> {
+        if (isGroupRow(row.data)) {
+            const groupBy: string[] = grid.getState().groupBy ?? [];
+            const mode: "single" | "perLevel" = grid.getState().groupColumnMode ?? "single";
+            const role = getGroupColumnRole(column, groupBy, mode);
+            if (role.isGroupColumn && mode === "perLevel" && role.level !== row.data.level) return { content: "" };
+            const groupParams: GroupRowRenderParams<T> = {
+                node: row.data,
+                column,
+                id: row.rowId,
+                index: row.index,
+                api: grid,
+                state: grid.getState(),
+            };
+            if (role.isGroupColumn) {
+                const groupRowRenderer = grid.getState().groupRowRenderer;
+                if (groupRowRenderer) return { content: groupRowRenderer(groupParams), groupParams };
+                return { content: createGroupCellContent(row.data, column) ?? "" };
+            }
+            const value: unknown = row.data.aggregations[column.id];
+            return { content: column.valueFormatter ? column.valueFormatter(value) : String(value ?? "") };
+        }
+
+        const data: T = getLeafData(row.data) as T;
+        const groupBy: string[] = grid.getState().groupBy ?? [];
+        const mode: "single" | "perLevel" = grid.getState().groupColumnMode ?? "single";
+        const collapsedGroup: unknown = isRecord(row.data) ? row.data.collapsedGroup : undefined;
+        const collapsedGroupRecord: Record<string, unknown> | undefined = isRecord(collapsedGroup) ? collapsedGroup : undefined;
+        const collapsedLevel: number | undefined =
+            typeof collapsedGroupRecord?.level === "number" ? collapsedGroupRecord.level : undefined;
+        const rowLevel: number | undefined =
+            isRecord(row.data) && typeof row.data.level === "number" ? row.data.level : undefined;
+        const collapsedField: string | undefined =
+            typeof collapsedGroupRecord?.field === "string" ? collapsedGroupRecord.field : undefined;
+        const collapsedKey: string | undefined =
+            typeof collapsedGroupRecord?.key === "string" ? collapsedGroupRecord.key : undefined;
+        const isCollapsedGroupValue: boolean =
+            collapsedField !== undefined &&
+            collapsedKey !== undefined &&
+            (mode === "single"
+                ? getGroupColumnRole(column, groupBy, mode).isGroupColumn
+                : column.id === collapsedField || column.field === collapsedField);
+        const value: unknown = isCollapsedGroupValue ? collapsedKey : getCellValue(data, column);
+        if (!isCollapsedGroupValue && groupBy.length > 0) {
+            const role = getGroupColumnRole(column, groupBy, mode);
+            const isGroupedField: boolean = groupBy.some((field) => column.id === field || column.field === field);
+            if (mode === "single" && (role.isGroupColumn || isGroupedField)) {
+                const placeholder: HTMLSpanElement = document.createElement("span");
+                if (role.isGroupColumn) placeholder.style.paddingLeft = `${(collapsedLevel ?? rowLevel ?? 0) * 20}px`;
+                return { content: placeholder };
+            }
+            if (mode === "perLevel" && role.isGroupColumn) return { content: "" };
+        }
+        const params: CellRenderParams<T> = {
+            id: row.rowId,
+            index: row.index,
+            data,
+            column,
+            value,
+        };
+        if (column.cellRenderer) {
+            const paddingLeft: number = isCollapsedGroupValue && mode === "single" ? (collapsedLevel ?? 0) * 20 : 0;
+            return { content: column.cellRenderer(params), params, paddingLeft };
+        }
+        const paddingLeft: number = isCollapsedGroupValue && mode === "single" ? (collapsedLevel ?? 0) * 20 : 0;
+        if (column.valueFormatter) return { content: column.valueFormatter(value), params, paddingLeft };
+        if (value === null || value === undefined) return { content: "", params, paddingLeft };
+        if (typeof value === "object" && !(value instanceof Date)) return { content: String(value), params, paddingLeft };
+        return { content: value instanceof Date ? value.toLocaleString() : String(value), params, paddingLeft };
+    }
+
+    function applyCellWrapStyles(cell: HTMLDivElement, content: HTMLDivElement, column: ColumnLeafDef<T>): void {
+        const flushLayout: boolean = column.cellLayout === "flush";
+        cell.style.padding = flushLayout ? "0" : "";
+        content.style.minWidth = "0";
+        content.style.maxWidth = "100%";
+        content.style.width = flushLayout ? "100%" : "";
+        content.style.textAlign = flushLayout ? (column.align ?? "left") : "";
+        content.style.overflow = "hidden";
+
+        if (column.wrapText) {
+            cell.style.height = "auto";
+            cell.style.minHeight = "100%";
+            cell.style.whiteSpace = "normal";
+            cell.style.wordBreak = "break-word";
+            cell.style.overflow = "visible";
+            cell.style.textOverflow = "clip";
+            cell.style.paddingBlock = flushLayout ? "0" : "4px";
+            cell.style.alignItems = "flex-start";
+            content.style.alignSelf = "";
+            content.style.flex = "";
+            content.style.height = "";
+            content.style.whiteSpace = "normal";
+            content.style.wordBreak = "break-word";
+            content.style.textOverflow = "clip";
+            const maxLines: number | undefined = column.maxLines;
+            if (maxLines !== undefined && Number.isFinite(maxLines) && Math.floor(maxLines) >= 1) {
+                content.style.display = "-webkit-box";
+                content.style.setProperty("-webkit-box-orient", "vertical");
+                content.style.setProperty("-webkit-line-clamp", String(Math.floor(maxLines)));
+            } else {
+                content.style.display = "";
+                content.style.removeProperty("-webkit-box-orient");
+                content.style.removeProperty("-webkit-line-clamp");
+            }
+            return;
+        }
+
+        cell.style.height = "100%";
+        cell.style.minHeight = "";
+        cell.style.whiteSpace = "nowrap";
+        cell.style.wordBreak = "";
+        cell.style.overflow = "hidden";
+        cell.style.textOverflow = "ellipsis";
+        cell.style.paddingBlock = flushLayout ? "0" : "";
+        cell.style.alignItems = "";
+        content.style.alignSelf = flushLayout ? "stretch" : "";
+        content.style.display = flushLayout ? "flex" : "";
+        content.style.flex = flushLayout ? "1 1 auto" : "";
+        content.style.height = flushLayout ? "100%" : "";
+        content.style.whiteSpace = "nowrap";
+        content.style.wordBreak = "";
+        content.style.textOverflow = "ellipsis";
+        if (!flushLayout) content.style.display = "";
+        content.style.removeProperty("-webkit-box-orient");
+        content.style.removeProperty("-webkit-line-clamp");
+    }
+
+    function isScrollActive(): boolean {
+        return performance.now() - lastScrollTime < SCROLL_IDLE_WINDOW;
+    }
+
+    function flushPendingAnchor(): void {
+        anchorFlushTimerId = 0;
+        const correction: number = pendingAnchorCorrection;
+        if (correction === 0) return;
+        if (isScrollActive()) {
+            anchorFlushTimerId = window.setTimeout(flushPendingAnchor, SCROLL_IDLE_WINDOW);
+            return;
+        }
+
+        pendingAnchorCorrection = 0;
+        verticalViewport.scrollTop = Math.max(0, verticalViewport.scrollTop + correction);
+        scrollSample = {
+            top: verticalViewport.scrollTop,
+            left: horizontalViewport.scrollLeft,
+            time: performance.now(),
+            velocity: 0,
+        };
+        syncPool();
+    }
+
+    function scheduleAnchorFlush(): void {
+        if (anchorFlushTimerId !== 0) window.clearTimeout(anchorFlushTimerId);
+        anchorFlushTimerId = window.setTimeout(flushPendingAnchor, SCROLL_IDLE_WINDOW);
+    }
+
+    function flushPendingHeights(): void {
+        heightFlushFrameId = 0;
+        if (pendingHeightCount === 0) return;
+        pendingHeightCount = 0;
+        const correction: number = pendingHeightCorrection;
+        pendingHeightCorrection = 0;
+
+        if (correction !== 0) {
+            if (isScrollActive()) {
+                pendingAnchorCorrection += correction;
+                scheduleAnchorFlush();
+            } else {
+                verticalViewport.scrollTop = Math.max(0, verticalViewport.scrollTop + correction);
+                scrollSample = {
+                    top: verticalViewport.scrollTop,
+                    left: horizontalViewport.scrollLeft,
+                    time: performance.now(),
+                    velocity: 0,
+                };
+            }
+        }
+        syncPool();
+    }
+
+    function scheduleHeightFlush(): void {
+        if (heightFlushFrameId !== 0) return;
+        heightFlushFrameId = window.requestAnimationFrame(flushPendingHeights);
+    }
+
+    function measureRowHostHeight(host: HTMLDivElement, layer: PoolLayer<T>): void {
+        if (!mounted || grid.getState().groupBy.length > 0) return;
+        const row: PooledRow<unknown> | undefined = boundRows.get(host);
+        if (!row || isGroupRow(row.data)) return;
+
+        const hasWrapText: boolean = layer.columns.some((column) => column.column.wrapText);
+        let measured: number;
+        if (hasWrapText) {
+            const previousHeight: string = host.style.height;
+            const previousMinHeight: string = host.style.minHeight;
+            const previousOverflow: string = host.style.overflow;
+            host.style.height = "auto";
+            host.style.minHeight = "";
+            host.style.overflow = "visible";
+            measured = host.scrollHeight;
+            host.style.height = previousHeight;
+            host.style.minHeight = previousMinHeight;
+            host.style.overflow = previousOverflow;
+        } else {
+            measured = host.scrollHeight;
+        }
+        if (measured <= 0 || Math.abs(measured - row.height) < 1) return;
+
+        pendingHeightCorrection += grid.setRowHeight(row.index, measured, { anchor: false, notify: false });
+        pendingHeightCount += 1;
+        scheduleHeightFlush();
+    }
+
+    function scheduleRowHeightMeasurement(host: HTMLDivElement, layer: PoolLayer<T>, row: PooledRow<unknown>): void {
+        const version: number = (rowMeasureVersions.get(host) ?? 0) + 1;
+        rowMeasureVersions.set(host, version);
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (!mounted || rowMeasureVersions.get(host) !== version) return;
+                const currentRow: PooledRow<unknown> | undefined = boundRows.get(host);
+                if (!currentRow || currentRow.index !== row.index) return;
+                measureRowHostHeight(host, layer);
+            });
+        });
+    }
+
+    function createPool(layer: PoolLayer<T>): DomPool<unknown> {
+        return new DomPool<unknown>({
+            rowHeight: grid.getState().rowHeight,
+            getRowId: (row: unknown, index: number): RowId => {
+                if (isRecord(row) && (typeof row.id === "string" || typeof row.id === "number")) return row.id;
+                return grid.getRowId(getLeafData(row) as T, index);
+            },
+            bindings: {
+                createRow: (): HTMLDivElement => {
+                    const host: HTMLDivElement = document.createElement("div");
+                    host.className = "omnigrid-row";
+                    host.setAttribute("role", "row");
+                    host.style.left = "0";
+                    host.style.position = "absolute";
+                    host.style.top = "0";
+                    host.addEventListener("click", (event: MouseEvent) => {
+                        const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                        if (!row) return;
+                        if (isGroupRow(row.data)) {
+                            toggleGroup(row.data.id);
+                            return;
+                        }
+                        const payload: RowClickEvent<T> = {
+                            ...rowParams(row),
+                            ctrlKey: event.ctrlKey || event.metaKey,
+                            shiftKey: event.shiftKey,
+                        };
+                        grid.rowClick(payload);
+                    });
+                    host.addEventListener("mouseenter", () => {
+                        const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                        if (row) grid.rowHover({ ...rowParams(row), hovered: true });
+                    });
+                    host.addEventListener("mouseleave", () => {
+                        const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                        if (row) grid.rowHover({ ...rowParams(row), hovered: false });
+                    });
+                    host.addEventListener("mousedown", (event: MouseEvent) => {
+                        if (event.shiftKey) event.preventDefault();
+                    });
+                    const target: HTMLDivElement | null = layer.rowsLayer;
+                    if (!target) throw new Error("Cannot create a row pool before its layer is mounted.");
+                    target.appendChild(host);
+                    const observer: ResizeObserver = new ResizeObserver(() => measureRowHostHeight(host, layer));
+                    rowResizeObservers.set(host, observer);
+                    observer.observe(host);
+                    return host;
+                },
+                bindRow: (host: object, row: PooledRow<unknown>): void => {
+                    const element: HTMLDivElement = host as HTMLDivElement;
+                    boundRows.set(host, row);
+                    element.dataset.rowIndex = String(row.index);
+                    element.className = "omnigrid-row";
+
+                    const params: RowRenderParams<T> = rowParams(row);
+                    const rowClass: string | undefined =
+                        options.getRowClass?.(params) ??
+                        (typeof options.rowClass === "function" ? options.rowClass(params) : options.rowClass);
+                    if (rowClass) element.classList.add(...rowClass.split(/\s+/).filter(Boolean));
+                    for (const property of appliedRowStyleKeys.get(host) ?? []) element.style.removeProperty(property);
+                    const rowStyle: RowStyle | undefined = {
+                        ...options.rowStyle,
+                        ...options.getRowStyle?.(params),
+                    };
+                    element.style.height = `${row.height}px`;
+                    element.style.width = `${row.width}px`;
+                    element.style.transform = `translate3d(0, ${row.offsetY - currentScrollTop}px, 0)`;
+                    appliedRowStyleKeys.set(host, applyStyles(element, rowStyle));
+
+                    const columns = layer.columns;
+                    let cells: PooledCell<T>[] | undefined = pooledCellsByRow.get(host);
+                    if (!cells) {
+                        cells = [];
+                        pooledCellsByRow.set(host, cells);
+                    }
+                    for (let index: number = 0; index < columns.length; index += 1) {
+                        const layout = columns[index];
+                        if (!layout) continue;
+                        let pooledCell: PooledCell<T> | undefined = cells[index];
+                        if (!pooledCell) {
+                            const cell: HTMLDivElement = document.createElement("div");
+                            const content: HTMLDivElement = document.createElement("div");
+                            content.className = "omnigrid-cell-content";
+                            cell.appendChild(content);
+                            pooledCell = { element: cell, content, snippet: null, groupSnippet: null };
+                            cells[index] = pooledCell;
+                        }
+                        const cell: HTMLDivElement = pooledCell.element;
+                        for (const property of appliedCellStyleKeys.get(cell) ?? []) {
+                            cell.style.removeProperty(property);
+                        }
+                        cell.setAttribute("role", "cell");
+                        cell.dataset.columnId = layout.column.id;
+                        cell.className = "";
+                        cell.style.left = `${layout.offset - layer.originX}px`;
+                        cell.style.position = "absolute";
+                        cell.style.top = "0";
+                        cell.style.width = `${layout.width}px`;
+
+                        const resolvedContent: ResolvedCellContent<T> = resolveCellContent(row, layout.column);
+                        pooledCell.content.style.paddingLeft = `${resolvedContent.paddingLeft ?? 0}px`;
+                        if (isSnippet<CellRenderParams<T>>(resolvedContent.content) && resolvedContent.params) {
+                            pooledCell.groupSnippet?.dispose();
+                            pooledCell.groupSnippet = null;
+                            if (pooledCell.snippet) {
+                                pooledCell.snippet.update(resolvedContent.content, resolvedContent.params);
+                            } else {
+                                pooledCell.content.replaceChildren();
+                                pooledCell.snippet = mountSnippet(
+                                    pooledCell.content,
+                                    resolvedContent.content,
+                                    resolvedContent.params,
+                                );
+                            }
+                        } else if (
+                            isSnippet<GroupRowRenderParams<T>>(resolvedContent.content) &&
+                            resolvedContent.groupParams
+                        ) {
+                            pooledCell.snippet?.dispose();
+                            pooledCell.snippet = null;
+                            if (pooledCell.groupSnippet) {
+                                pooledCell.groupSnippet.update(resolvedContent.content, resolvedContent.groupParams);
+                            } else {
+                                pooledCell.content.replaceChildren();
+                                pooledCell.groupSnippet = mountSnippet(
+                                    pooledCell.content,
+                                    resolvedContent.content,
+                                    resolvedContent.groupParams,
+                                );
+                            }
+                        } else {
+                            pooledCell.snippet?.dispose();
+                            pooledCell.snippet = null;
+                            pooledCell.groupSnippet?.dispose();
+                            pooledCell.groupSnippet = null;
+                            setContent(pooledCell.content, resolvedContent.content);
+                        }
+                        const cellParams = {
+                            id: row.rowId,
+                            index: row.index,
+                            data: getLeafData(row.data) as T,
+                            column: layout.column,
+                        };
+                        const cellClass: string | undefined = [
+                            typeof layout.column.cellClass === "function"
+                                ? layout.column.cellClass(cellParams)
+                                : layout.column.cellClass,
+                            layout.column.getCellClass?.(cellParams),
+                        ]
+                            .filter(Boolean)
+                            .join(" ");
+                        if (cellClass) cell.classList.add(...cellClass.split(/\s+/).filter(Boolean));
+                        appliedCellStyleKeys.set(
+                            cell,
+                            applyStyles(cell, {
+                                ...layout.column.cellStyle,
+                                ...layout.column.getCellStyle?.(cellParams),
+                            }),
+                        );
+                        applyCellWrapStyles(cell, pooledCell.content, layout.column);
+                        const currentCell: Element | undefined = element.children[index];
+                        if (currentCell !== cell) element.insertBefore(cell, currentCell ?? null);
+                    }
+                    while (element.children.length > columns.length) {
+                        element.lastElementChild?.remove();
+                    }
+                    scheduleRowHeightMeasurement(element, layer, row);
+                },
+                transformRow: (host: object, offsetY: number): void => {
+                    (host as HTMLDivElement).style.transform = `translate3d(0, ${offsetY - currentScrollTop}px, 0)`;
+                },
+                recycleRow: (host: object): void => {
+                    boundRows.delete(host);
+                    rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
+                    const element: HTMLDivElement = host as HTMLDivElement;
+                    element.replaceChildren();
+                    for (const cell of pooledCellsByRow.get(host) ?? []) {
+                        if (!cell.snippet && !cell.groupSnippet) cell.content.replaceChildren();
+                    }
+                    delete element.dataset.rowIndex;
+                },
+                resizeRow: (host: object, rowHeight: number): void => {
+                    (host as HTMLDivElement).style.height = `${rowHeight}px`;
+                },
+                updateRowIndex: (host: object, rowIndex: number): void => {
+                    (host as HTMLDivElement).dataset.rowIndex = String(rowIndex);
+                },
+            },
+        });
+    }
+
+    function renderHeaderPane(
+        pane: HTMLDivElement,
+        columns: ViewportData<T>["columns"],
+        originX: number,
+        width: number,
+        viewportData: ViewportData<T>,
+        rowHeight: number,
+    ): void {
+        pane.replaceChildren();
+        if (columns.length === 0) return;
+        const totalHeaderHeight: number = rowHeight * (viewportData.headerRowCount + 1);
+        pane.style.height = `${totalHeaderHeight}px`;
+        pane.style.position = "relative";
+        pane.style.width = `${width}px`;
+        const extensionContext: SlotRenderContext<T> = { api: grid, state: grid.getState() };
+
+        const renderHeaderExtensions = (
+            column: ColumnLeafDef<T>,
+            index: number,
+            position: ColumnHeaderExtensionPosition,
+        ): HTMLElement[] => {
+            const params: HeaderRenderParams<T> = { column, index };
+            const wrappers: HTMLElement[] = [];
+            for (const extension of headerExtensionsSnapshot) {
+                if ((extension.position ?? "end") !== position) continue;
+                const content: unknown = extension.render(params);
+                if (!hasSlotContent(content)) continue;
+                const wrapper: HTMLElement = document.createElement(position === "overlay" ? "div" : "span");
+                wrapper.className =
+                    position === "overlay" ? "omnigrid-header-overlay-item" : "omnigrid-header-extension";
+                if (isSnippet<HeaderRenderParams<T>>(content)) {
+                    const mountedSnippet: MountedSnippet<HeaderRenderParams<T>> = mountSnippet(wrapper, content, params);
+                    headerExtensionSnippetDisposers.add(() => mountedSnippet.dispose());
+                } else {
+                    const node: Node | null = materializeSlotContent(
+                        content,
+                        extensionContext,
+                        grid,
+                        options.slotComponents ?? {},
+                        options.controlRenderers,
+                        mountHeaderExtensionSnippet,
+                        undefined,
+                        registerHeaderExtensionControlCleanup,
+                    );
+                    if (!node) continue;
+                    wrapper.appendChild(node);
+                }
+                wrappers.push(wrapper);
+            }
+            return wrappers;
+        };
+
+        for (let depth: number = 0; depth < viewportData.headerRowCount; depth += 1) {
+            const groupRow: HTMLDivElement = document.createElement("div");
+            groupRow.className = "omnigrid-header-row omnigrid-header-group-row";
+            groupRow.setAttribute("role", "row");
+            groupRow.style.height = `${rowHeight}px`;
+            groupRow.style.left = "0";
+            groupRow.style.overflow = "hidden";
+            groupRow.style.position = "absolute";
+            groupRow.style.top = `${depth * rowHeight}px`;
+            groupRow.style.width = `${width}px`;
+
+            const segments = computeGroupSegments(viewportData.columnGroups, columns, depth, originX);
+            for (const segment of segments) {
+                const group: ColumnGroupDef<T> = segment.group;
+                const groupParams: HeaderGroupRenderParams<T> = {
+                    group,
+                    column: group,
+                    depth,
+                    columnCount: segment.columnCount,
+                };
+                const groupClass: string | undefined =
+                    typeof group.headerClass === "function" ? group.headerClass(groupParams) : group.headerClass;
+                const cellClass: string | undefined = [
+                    "omnigrid-header-cell",
+                    "omnigrid-header-group-cell",
+                    groupClass,
+                    group.getHeaderClass?.(groupParams),
+                    ...Object.entries(group.headerClassRules ?? {})
+                        .filter(([, predicate]) => predicate(groupParams))
+                        .map(([className]) => className),
+                ]
+                    .filter(Boolean)
+                    .join(" ");
+                const cell: HTMLDivElement = document.createElement("div");
+                cell.setAttribute("role", "columnheader");
+                cell.setAttribute("aria-colspan", String(segment.columnCount));
+                cell.className = cellClass;
+                cell.draggable = group.movable === true;
+                if (group.movable === true) cell.dataset.movable = "true";
+
+                const align = group.headerAlign;
+                cell.style.alignItems = "center";
+                cell.style.display = "flex";
+                cell.style.fontWeight = "600";
+                cell.style.justifyContent = align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
+                cell.style.overflow = "hidden";
+                cell.style.padding = "0 calc(12px * var(--omnigrid-scale, 1))";
+                cell.style.whiteSpace = "nowrap";
+                const groupStyle: HeaderStyle | undefined = {
+                    ...group.headerStyle,
+                    ...group.getHeaderStyle?.(groupParams),
+                };
+                applyStyles(cell, groupStyle);
+                cell.style.left = `${Math.round(segment.left)}px`;
+                cell.style.position = "absolute";
+                cell.style.top = "0";
+                cell.style.width = `${segment.width}px`;
+                cell.style.height = `${rowHeight}px`;
+
+                const label: unknown = group.headerRenderer ? group.headerRenderer(group) : (group.header ?? group.id);
+                if (isSnippet<ColumnDef<T>>(label)) {
+                    headerSnippetMounts.push(mountSnippet(cell, label, group));
+                } else {
+                    setContent(cell, label);
+                }
+                cell.addEventListener("dragstart", (event: DragEvent) => {
+                    if (group.movable !== true || !event.dataTransfer) {
+                        event.preventDefault();
+                        return;
+                    }
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData(COLUMN_DRAG_TYPE, group.id);
+                    grid.emit("columnDragStart", { columnId: group.id });
+                });
+                cell.addEventListener("dragover", (event: DragEvent) => {
+                    if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes(COLUMN_DRAG_TYPE)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                });
+                cell.addEventListener("dragend", () => grid.emit("columnDragEnd", { columnId: group.id }));
+                cell.addEventListener("drop", (event: DragEvent) => {
+                    const sourceColumnId: string = event.dataTransfer?.getData(COLUMN_DRAG_TYPE) ?? "";
+                    if (!sourceColumnId) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const bounds: DOMRect = cell.getBoundingClientRect();
+                    grid.emit("columnDrop", {
+                        sourceColumnId,
+                        targetColumnId: group.id,
+                        position: event.clientX < bounds.left + bounds.width / 2 ? "before" : "after",
+                    });
+                });
+                groupRow.appendChild(cell);
+            }
+            pane.appendChild(groupRow);
+        }
+
+        const leafRow: HTMLDivElement = document.createElement("div");
+        leafRow.className = "omnigrid-header-row omnigrid-leaf-header-row";
+        leafRow.setAttribute("role", "row");
+        leafRow.style.height = `${rowHeight}px`;
+        leafRow.style.left = "0";
+        leafRow.style.overflow = "visible";
+        leafRow.style.position = "absolute";
+        leafRow.style.top = `${viewportData.headerRowCount * rowHeight}px`;
+        leafRow.style.width = `${width}px`;
+
+        for (const layout of columns) {
+            const column: ColumnLeafDef<T> = layout.column;
+            const state: GridState<T> = grid.getState();
+            const deepestDepth: number = viewportData.columnGroupDepth.get(layout.index) ?? -1;
+            const gapRows: number = viewportData.headerRowCount - 1 - deepestDepth;
+            const cell: HTMLDivElement = document.createElement("div");
+            cell.setAttribute("role", "columnheader");
+            cell.dataset.columnId = column.id;
+            cell.className = "omnigrid-header-cell";
+            cell.style.left = `${layout.offset - originX}px`;
+            cell.style.position = "absolute";
+            cell.style.top = `${-gapRows * rowHeight}px`;
+            cell.style.height = `${(gapRows + 1) * rowHeight}px`;
+            cell.style.width = `${layout.width}px`;
+            cell.style.touchAction = "none";
+            cell.tabIndex = 0;
+            cell.draggable = column.movable === true;
+            if (column.sortState) cell.dataset.sort = column.sortState;
+            if (column.sortIndex !== undefined) cell.dataset.sortIndex = String(column.sortIndex);
+            if (column.sortable === true) cell.dataset.sortable = "true";
+            if (column.movable === true) cell.dataset.movable = "true";
+            cell.setAttribute(
+                "aria-sort",
+                column.sortState === "asc" ? "ascending" : column.sortState === "desc" ? "descending" : "none",
+            );
+
+            const startExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "start");
+            const endExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "end");
+            const overlayExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "overlay");
+            const groupColumnRole = getGroupColumnRole(column, state.groupBy, state.groupColumnMode);
+            const defaultHeader: unknown =
+                groupColumnRole.isGroupColumn && state.groupColumnMode === "single"
+                    ? state.groupColumnHeader
+                    : column.header;
+            const label: unknown = column.headerRenderer ? column.headerRenderer(column) : defaultHeader;
+            const headerMain: HTMLDivElement = document.createElement("div");
+            headerMain.className = "omnigrid-header-main";
+            headerMain.style.alignItems = "center";
+            headerMain.style.display = "flex";
+            headerMain.style.flex = "1 1 auto";
+            headerMain.style.justifyContent =
+                (column.headerAlign ?? column.align) === "center"
+                    ? "center"
+                    : (column.headerAlign ?? column.align) === "right"
+                      ? "flex-end"
+                      : (column.headerAlign ?? column.align) === "left"
+                        ? "flex-start"
+                        : "";
+            headerMain.style.minWidth = "0";
+            headerMain.style.overflow = "hidden";
+            if (isSnippet<ColumnDef<T>>(label)) {
+                headerSnippetMounts.push(mountSnippet(headerMain, label, column));
+            } else if (column.headerRenderer) {
+                setContent(headerMain, label);
+            } else {
+                const labelElement: HTMLSpanElement = document.createElement("span");
+                labelElement.className = "omnigrid-header-label";
+                labelElement.style.flex = "1 1 auto";
+                labelElement.style.minWidth = "0";
+                labelElement.style.textAlign = column.headerAlign ?? column.align ?? "left";
+                setContent(labelElement, label);
+                headerMain.appendChild(labelElement);
+            }
+            if (startExtensions.length > 0) {
+                const start: HTMLSpanElement = document.createElement("span");
+                start.className = "omnigrid-header-start";
+                start.append(...startExtensions);
+                cell.appendChild(start);
+            }
+            cell.appendChild(headerMain);
+
+            const tools: HTMLSpanElement = document.createElement("span");
+            tools.className = "omnigrid-header-tools";
+            if (column.sortState) {
+                const indicator: HTMLSpanElement = document.createElement("span");
+                indicator.className = "omnigrid-sort-indicator";
+                indicator.setAttribute("aria-hidden", "true");
+                indicator.textContent = column.sortState === "asc" ? " ▲" : " ▼";
+                if (column.sortIndex !== undefined) {
+                    const priority: HTMLSpanElement = document.createElement("span");
+                    priority.className = "omnigrid-sort-priority";
+                    priority.textContent = String(column.sortIndex);
+                    indicator.appendChild(priority);
+                }
+                tools.appendChild(indicator);
+            }
+            if (column.sortable !== false) {
+                cell.addEventListener("click", (event: MouseEvent) => {
+                    if ((column as ColumnLeafDef<T> & { stopHeaderClick?: boolean }).stopHeaderClick) {
+                        event.stopPropagation();
+                        return;
+                    }
+                    grid.headerClick(column.id, event.shiftKey || event.ctrlKey || event.metaKey);
+                });
+            }
+            cell.addEventListener("keydown", (event: KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") grid.headerClick(column.id);
+            });
+            cell.addEventListener("dragstart", (event: DragEvent) => {
+                if (column.movable !== true || !event.dataTransfer) {
+                    event.preventDefault();
+                    return;
+                }
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData(COLUMN_DRAG_TYPE, column.id);
+                grid.emit("columnDragStart", { columnId: column.id });
+            });
+            cell.addEventListener("dragover", (event: DragEvent) => {
+                if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes(COLUMN_DRAG_TYPE)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+            });
+            cell.addEventListener("dragend", () => grid.emit("columnDragEnd", { columnId: column.id }));
+            cell.addEventListener("drop", (event: DragEvent) => {
+                const sourceColumnId: string = event.dataTransfer?.getData(COLUMN_DRAG_TYPE) ?? "";
+                if (!sourceColumnId) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const bounds: DOMRect = cell.getBoundingClientRect();
+                grid.emit("columnDrop", {
+                    sourceColumnId,
+                    targetColumnId: column.id,
+                    position: event.clientX < bounds.left + bounds.width / 2 ? "before" : "after",
+                });
+            });
+            const filterable: boolean | undefined =
+                (column as ColumnLeafDef<T> & { filterable?: boolean }).filterable;
+            if (grid.hasFilterMenu() && filterable !== false) {
+                const trigger: HTMLButtonElement = document.createElement("button");
+                trigger.type = "button";
+                trigger.className = "omnigrid-filter-trigger";
+                trigger.dataset.omnigridFilterTrigger = "";
+                if (isColumnFiltered(column)) trigger.dataset.active = "true";
+                trigger.setAttribute("aria-label", `Filter ${String(column.header ?? column.id)}`);
+                trigger.setAttribute("aria-haspopup", "dialog");
+                trigger.tabIndex = -1;
+                trigger.addEventListener("click", (event: MouseEvent) => {
+                    event.stopPropagation();
+                    const rect: DOMRect = trigger.getBoundingClientRect();
+                    grid.requestFilterMenu(column.id, {
+                        x: rect.left,
+                        y: rect.top,
+                        width: rect.width,
+                        height: rect.height,
+                    });
+                });
+                trigger.addEventListener("keydown", (event: KeyboardEvent) => event.stopPropagation());
+
+                const icon: SVGSVGElement = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                icon.setAttribute("viewBox", "0 0 24 24");
+                icon.setAttribute("width", "12");
+                icon.setAttribute("height", "12");
+                icon.setAttribute("fill", "currentColor");
+                icon.setAttribute("aria-hidden", "true");
+                const path: SVGPathElement = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                path.setAttribute("d", "M3 4h18l-7 8.5V20l-4-2v-5.5z");
+                icon.appendChild(path);
+                trigger.appendChild(icon);
+                tools.appendChild(trigger);
+            }
+            tools.append(...endExtensions);
+            if (tools.childElementCount > 0) cell.appendChild(tools);
+            if (overlayExtensions.length > 0) {
+                const overlay: HTMLDivElement = document.createElement("div");
+                overlay.className = "omnigrid-header-overlay";
+                overlay.append(...overlayExtensions);
+                cell.appendChild(overlay);
+            }
+            leafRow.appendChild(cell);
+        }
+        pane.appendChild(leafRow);
+    }
+
+    function syncHeader(
+        viewportData: ViewportData<T>,
+        layout: {
+            leftWidth: number;
+            centerWidth: number;
+            rightWidth: number;
+            scrollableWidth: number;
+            contentWidth: number;
+            scrollbarWidth: number;
+        },
+    ): void {
+        filterModelSnapshot = grid.getFilterModel();
+        const currentHeaderExtensions: ColumnHeaderExtension<T>[] = grid.getHeaderExtensions();
+        const headerExtensionsChanged: boolean =
+            currentHeaderExtensions.length !== headerExtensionsSnapshot.length ||
+            currentHeaderExtensions.some((extension, index) => extension !== headerExtensionsSnapshot[index]);
+        const columns = [...viewportData.pinnedLeftColumns, ...viewportData.columns, ...viewportData.pinnedRightColumns];
+        const key: string = JSON.stringify({
+            contentWidth: layout.contentWidth,
+            leftWidth: layout.leftWidth,
+            centerWidth: layout.centerWidth,
+            rightWidth: layout.rightWidth,
+            headerRowCount: viewportData.headerRowCount,
+            groupBy: grid.getState().groupBy,
+            groupColumnMode: grid.getState().groupColumnMode,
+            groupColumnHeader: grid.getState().groupColumnHeader,
+            hasFilterMenu: grid.hasFilterMenu(),
+            filteredColumns: columns.map((item) => [item.column.id, isColumnFiltered(item.column)]),
+            columns: columns.map((item) => [item.column.id, item.offset, item.width, item.column.header, item.column.sortState]),
+            groups: viewportData.columnGroups.map((view) => [
+                view.group.id,
+                view.group.header,
+                view.startIndex,
+                view.endIndex,
+                view.depth,
+            ]),
+        });
+        const currentHeaderRenderers: Array<ColumnLeafDef<T>["headerRenderer"]> = columns.map(
+            (item) => item.column.headerRenderer,
+        );
+        const currentGroupHeaderRenderers: Array<ColumnGroupDef<T>["headerRenderer"]> = viewportData.columnGroups.map(
+            (view) => view.group.headerRenderer,
+        );
+        const renderersChanged: boolean =
+            currentHeaderRenderers.some((renderer, index) => renderer !== previousHeaderRenderers[index]) ||
+            currentGroupHeaderRenderers.some(
+                (renderer, index) => renderer !== previousGroupHeaderRenderers[index],
+            );
+        const groupDefinitionsChanged: boolean =
+            viewportData.columnGroups.length !== previousGroupViews.length ||
+            viewportData.columnGroups.some((view, index) => {
+                const previousView = previousGroupViews[index];
+                return (
+                    !previousView ||
+                    view.group !== previousView.group ||
+                    view.startIndex !== previousView.startIndex ||
+                    view.endIndex !== previousView.endIndex ||
+                    view.depth !== previousView.depth
+                );
+            });
+        if (key === headerColumnsKey && !renderersChanged && !groupDefinitionsChanged && !headerExtensionsChanged) return;
+
+        headerColumnsKey = key;
+        headerExtensionsSnapshot = currentHeaderExtensions;
+        previousHeaderRenderers = currentHeaderRenderers;
+        previousGroupHeaderRenderers = currentGroupHeaderRenderers;
+        previousGroupViews = viewportData.columnGroups;
+        for (const snippet of headerSnippetMounts) snippet.dispose();
+        headerSnippetMounts = [];
+        for (const dispose of headerExtensionSnippetDisposers) dispose();
+        headerExtensionSnippetDisposers.clear();
+        for (const dispose of headerExtensionControlDisposers) dispose();
+        headerExtensionControlDisposers.clear();
+
+        const rowHeight: number = grid.getState().headerRowHeight;
+        const totalHeaderHeight: number = rowHeight * (viewportData.headerRowCount + 1);
+        headerRow.style.display = "flex";
+        headerRow.style.height = `${totalHeaderHeight}px`;
+        headerRow.style.width = `${layout.contentWidth}px`;
+        headerViewport.style.width = `${layout.contentWidth}px`;
+
+        leftHeaderPane.className = "omnigrid-pinned omnigrid-pinned-left";
+        leftHeaderPane.style.flex = `0 0 ${layout.leftWidth}px`;
+        leftHeaderPane.style.left = "0";
+        leftHeaderPane.style.position = "sticky";
+        leftHeaderPane.style.top = "0";
+        leftHeaderPane.style.zIndex = "4";
+        centralHeaderPane.className = "omnigrid-scrollable";
+        centralHeaderPane.style.flex = `0 0 ${layout.centerWidth}px`;
+        centralHeaderPane.style.position = "relative";
+        centralHeaderPane.style.zIndex = "1";
+        rightHeaderPane.className = "omnigrid-pinned omnigrid-pinned-right";
+        rightHeaderPane.style.flex = `0 0 ${layout.rightWidth}px`;
+        rightHeaderPane.style.position = "sticky";
+        rightHeaderPane.style.right = `${layout.scrollbarWidth}px`;
+        rightHeaderPane.style.top = "0";
+        rightHeaderPane.style.zIndex = "4";
+
+        renderHeaderPane(leftHeaderPane, viewportData.pinnedLeftColumns, 0, layout.leftWidth, viewportData, rowHeight);
+        renderHeaderPane(centralHeaderPane, viewportData.columns, layout.leftWidth, layout.centerWidth, viewportData, rowHeight);
+        renderHeaderPane(
+            rightHeaderPane,
+            viewportData.pinnedRightColumns,
+            layout.leftWidth + layout.scrollableWidth,
+            layout.rightWidth,
+            viewportData,
+            rowHeight,
+        );
+    }
+
+    function destroyPoolLayer(layer: PoolLayer<T>): void {
+        if (layer.pool) {
+            for (const host of layer.pool.getHosts()) {
+                rowResizeObservers.get(host)?.disconnect();
+                rowResizeObservers.delete(host);
+                rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
+                boundRows.delete(host);
+                for (const cell of pooledCellsByRow.get(host) ?? []) {
+                    cell.snippet?.dispose();
+                    cell.snippet = null;
+                    cell.groupSnippet?.dispose();
+                    cell.groupSnippet = null;
+                    cell.content.replaceChildren();
+                }
+            }
+            layer.pool.destroy();
+            layer.pool = null;
+        }
+        layer.rowsLayer?.replaceChildren();
+        layer.revision = -1;
+        layer.data = null;
+        layer.columnsKey = "";
+    }
+
+    function syncPoolLayer(
+        layer: PoolLayer<T>,
+        data: unknown[],
+        state: GridState<T>,
+        viewportData: ViewportData<T>,
+        scrollTop: number,
+        synchronous: boolean,
+    ): void {
+        if (!layer.rowsLayer) return;
+        if (layer.columns.length === 0) {
+            destroyPoolLayer(layer);
+            return;
+        }
+
+        const columnsKey: string = JSON.stringify(
+            layer.columns.map((item) => [item.column.id, item.offset, item.width]),
+        );
+        if (!layer.pool) layer.pool = createPool(layer);
+        if (layer.revision !== grid.getRevision() || layer.data !== data) {
+            layer.pool.invalidate();
+            layer.revision = grid.getRevision();
+            layer.data = data;
+        }
+        if (columnsKey !== layer.columnsKey && layer.columnsKey !== "") layer.pool.invalidate();
+        layer.columnsKey = columnsKey;
+
+        layer.pool.update({
+            data,
+            rowRange: viewportData.rowRange,
+            rowHeight: state.rowHeight,
+            rowOffsets: viewportData.rowOffsets,
+            rowHeights: viewportData.rowHeights,
+            visibleRowRange: viewportData.visibleRowRange,
+            rowWidth: layer.width,
+        });
+        if (synchronous) {
+            for (const rowHost of layer.pool.getHosts()) {
+                const rowIndex: number = Number((rowHost as HTMLElement).dataset.rowIndex);
+                const rowOffset: number | undefined =
+                    viewportData.rowOffsets?.[rowIndex - viewportData.rowRange.start] ??
+                    viewportData.rows[rowIndex - viewportData.rowRange.start]?.offset;
+                if (rowOffset !== undefined) {
+                    (rowHost as HTMLElement).style.transform = `translate3d(0, ${rowOffset - scrollTop}px, 0)`;
+                }
+            }
+        }
+    }
+
+    function syncPool(synchronous: boolean = false): void {
+        if (
+            !mounted ||
+            !horizontalViewport ||
+            !verticalViewport ||
+            !leftRowsLayer ||
+            !rowsLayer ||
+            !rightRowsLayer ||
+            !rowContent ||
+            !verticalSpacer ||
+            !bodyOverlay ||
+            !fullOverlay
+        )
+            return;
+        const state: GridState<T> = grid.getState();
+        const hasOverlay: boolean = state.overlay.type !== null;
+        verticalViewport.style.display = hasOverlay ? "none" : "block";
+        verticalViewport.style.overflowY = hasOverlay ? "hidden" : "auto";
+        horizontalViewport.style.overflowX = hasOverlay && state.overlay.blockScroll ? "hidden" : "auto";
+        const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
+        const width: number = Math.max(0, horizontalViewport.clientWidth - scrollbarWidth);
+        const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
+        const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
+        const scrollTop: number = verticalViewport.scrollTop;
+        const scrollLeft: number = horizontalViewport.scrollLeft;
+
+        grid.setViewport({ width, height, scrollTop, scrollLeft });
+        currentScrollTop = scrollTop;
+
+        const viewportData: ViewportData<T> = grid.getViewportData();
+        const data: unknown[] = grid.getRows();
+        const leftWidth: number = viewportData.pinnedLeftColumns.reduce((sum, item) => sum + item.width, 0);
+        const rightWidth: number = viewportData.pinnedRightColumns.reduce((sum, item) => sum + item.width, 0);
+        const scrollableWidth: number = Math.max(0, viewportData.totalWidth - leftWidth - rightWidth);
+        const centerWidth: number = Math.max(scrollableWidth, width - leftWidth - rightWidth);
+        const contentWidth: number = leftWidth + centerWidth + rightWidth;
+        const rowHeight: string = `${height}px`;
+
+        layers.left.rowsLayer = leftRowsLayer;
+        layers.left.columns = viewportData.pinnedLeftColumns;
+        layers.left.originX = 0;
+        layers.left.width = leftWidth;
+        layers.center.rowsLayer = rowsLayer;
+        layers.center.columns = viewportData.columns;
+        layers.center.originX = leftWidth;
+        layers.center.width = centerWidth;
+        layers.right.rowsLayer = rightRowsLayer;
+        layers.right.columns = viewportData.pinnedRightColumns;
+        layers.right.originX = leftWidth + scrollableWidth;
+        layers.right.width = rightWidth;
+
+        rowContent.style.display = "flex";
+        rowContent.style.height = rowHeight;
+        rowContent.style.width = `${contentWidth}px`;
+        for (const pane of [leftRowsPane, centralRowsPane, rightRowsPane]) {
+            pane.style.height = rowHeight;
+            pane.style.flexShrink = "0";
+            pane.style.position = "relative";
+        }
+        leftRowsPane.style.width = `${leftWidth}px`;
+        leftRowsPane.style.flexBasis = `${leftWidth}px`;
+        leftRowsPane.style.left = "0";
+        leftRowsPane.style.position = "sticky";
+        leftRowsPane.style.top = "0";
+        leftRowsPane.style.zIndex = "4";
+        centralRowsPane.style.width = `${centerWidth}px`;
+        centralRowsPane.style.flexBasis = `${centerWidth}px`;
+        rightRowsPane.style.width = `${rightWidth}px`;
+        rightRowsPane.style.flexBasis = `${rightWidth}px`;
+        rightRowsPane.style.right = `${scrollbarWidth}px`;
+        rightRowsPane.style.position = "sticky";
+        rightRowsPane.style.top = "0";
+        rightRowsPane.style.zIndex = "4";
+
+        leftRowsLayer.style.height = rowHeight;
+        leftRowsLayer.style.width = `${leftWidth}px`;
+        rowsLayer.style.height = rowHeight;
+        rowsLayer.style.width = `${centerWidth}px`;
+        rightRowsLayer.style.height = rowHeight;
+        rightRowsLayer.style.width = `${rightWidth}px`;
+        verticalSpacer.style.height = `${viewportData.totalHeight}px`;
+        verticalViewport.style.top = `${headerHeight}px`;
+        verticalViewport.style.height = rowHeight;
+        headerViewport.style.height = `${headerHeight}px`;
+        headerViewport.style.width = `${contentWidth}px`;
+
+        syncHeader(viewportData, { leftWidth, centerWidth, rightWidth, scrollableWidth, contentWidth, scrollbarWidth });
+        syncPoolLayer(layers.left, data, state, viewportData, scrollTop, synchronous);
+        syncPoolLayer(layers.center, data, state, viewportData, scrollTop, synchronous);
+        syncPoolLayer(layers.right, data, state, viewportData, scrollTop, synchronous);
+        syncOverlay(state.overlay, headerHeight, scrollbarWidth);
+    }
+
+    function measureViewport(): void {
+        if (!horizontalViewport || !verticalViewport) return;
+        const state: GridState<T> = grid.getState();
+        const hasOverlay: boolean = state.overlay.type !== null;
+        verticalViewport.style.display = hasOverlay ? "none" : "block";
+        const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
+        const width: number = Math.max(0, horizontalViewport.clientWidth - scrollbarWidth);
+        const headerHeight: number = state.headerRowHeight * (grid.getViewportData().headerRowCount + 1);
+        const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
+        grid.setViewport({ width, height });
+        syncPool();
+    }
+
+    function commitScroll(): void {
+        frameId = 0;
+        syncPool(true);
+    }
+
+    function handleScroll(): void {
+        const top: number = verticalViewport.scrollTop;
+        const left: number = horizontalViewport.scrollLeft;
+        const now: number = performance.now();
+        lastScrollTime = now;
+        const elapsed: number = Math.max(1, now - scrollSample.time);
+        const velocity: number = Math.max(Math.abs(top - scrollSample.top), Math.abs(left - scrollSample.left)) / elapsed;
+        const enteredFastScroll: boolean = velocity >= FAST_SCROLL_VELOCITY && scrollSample.velocity < FAST_SCROLL_VELOCITY;
+        const largeJump: boolean =
+            Math.abs(top - scrollSample.top) >= verticalViewport.clientHeight ||
+            Math.abs(left - scrollSample.left) >= horizontalViewport.clientWidth;
+        scrollSample = { top, left, time: now, velocity };
+
+        if (largeJump || enteredFastScroll) {
+            if (frameId !== 0) {
+                cancelAnimationFrame(frameId);
+                frameId = 0;
+            }
+            commitScroll();
+            return;
+        }
+        if (frameId === 0) frameId = requestAnimationFrame(commitScroll);
+    }
+
+    $effect(() => {
+        gridState;
+        options.overlayComponents;
+        options.slotComponents;
+        options.controlRenderers;
+        if (mounted) {
+            syncPool();
+            syncSlots();
+            refreshPopup?.();
+        }
+    });
+
+    $effect(() => {
+        controller.update(options);
+    });
+
+    onMount(() => {
+        mounted = true;
+        scrollSample = {
+            top: verticalViewport.scrollTop,
+            left: horizontalViewport.scrollLeft,
+            time: performance.now(),
+            velocity: 0,
+        };
+
+        const tooltipPortal: HTMLDivElement = document.createElement("div");
+        tooltipPortal.style.position = "fixed";
+        tooltipPortal.style.top = "0";
+        tooltipPortal.style.left = "0";
+        tooltipPortal.style.width = "0";
+        tooltipPortal.style.height = "0";
+        tooltipPortal.style.overflow = "visible";
+        tooltipPortal.style.zIndex = "2147483647";
+        const tooltipElement: HTMLDivElement = document.createElement("div");
+        tooltipElement.className = "omnigrid-cell-tooltip";
+        tooltipElement.setAttribute("role", "tooltip");
+        tooltipElement.style.display = "none";
+        tooltipElement.style.left = "0";
+        tooltipElement.style.top = "0";
+        tooltipPortal.appendChild(tooltipElement);
+        document.body.appendChild(tooltipPortal);
+
+        const popupPortal: HTMLDivElement = document.createElement("div");
+        popupPortal.style.position = "fixed";
+        popupPortal.style.top = "0";
+        popupPortal.style.left = "0";
+        popupPortal.style.width = "0";
+        popupPortal.style.height = "0";
+        popupPortal.style.overflow = "visible";
+        popupPortal.style.zIndex = "2147483647";
+        const popupElement: HTMLDivElement = document.createElement("div");
+        popupElement.style.display = "none";
+        popupPortal.appendChild(popupElement);
+        document.body.appendChild(popupPortal);
+
+        const popupControlSnippetDisposers: Set<() => void> = new Set();
+        const popupControlDisposers: Set<() => void> = new Set();
+        const registerPopupControlCleanup = (dispose: () => void): void => {
+            popupControlDisposers.add(dispose);
+        };
+        let tooltipSnippet: MountedSnippet<SvelteCellTooltipParams> | null = null;
+        let tooltipSnippetDefinition: Snippet<[SvelteCellTooltipParams]> | null = null;
+        let activeTooltipContainer: HTMLElement | null = null;
+        let activeHoverTarget: HTMLElement | null = null;
+        let popupListenersAttached: boolean = false;
+
+        function mountPopupControlSnippet(
+            target: HTMLElement,
+            snippet: Snippet<[SvelteControlRendererParams]>,
+            params: SvelteControlRendererParams,
+        ): void {
+            const mountedSnippet: MountedSnippet<SvelteControlRendererParams> = mountSnippet(target, snippet, params);
+            const dispose: () => void = () => {
+                mountedSnippet.dispose();
+                popupControlSnippetDisposers.delete(dispose);
+            };
+            popupControlSnippetDisposers.add(dispose);
+        }
+
+        function disposeTooltipSnippet(): void {
+            tooltipSnippet?.dispose();
+            tooltipSnippet = null;
+            tooltipSnippetDefinition = null;
+        }
+
+        function dismissTooltip(): void {
+            if (!activeTooltipContainer && tooltipElement.style.display === "none") return;
+            activeTooltipContainer = null;
+            activeHoverTarget = null;
+            disposeTooltipSnippet();
+            tooltipElement.replaceChildren();
+            tooltipElement.style.display = "none";
+        }
+
+        function copyThemeVariables(portal: HTMLElement): void {
+            const computed: CSSStyleDeclaration = getComputedStyle(rootElement);
+            for (let index: number = 0; index < computed.length; index += 1) {
+                const property: string = computed.item(index);
+                if (property.startsWith("--omnigrid-")) {
+                    portal.style.setProperty(property, computed.getPropertyValue(property));
+                }
+            }
+        }
+
+        function renderTooltipContent(
+            text: string,
+            context: SvelteCellTooltipRenderContext,
+            renderer: SvelteCellTooltipRenderer | undefined,
+            className: string | undefined,
+        ): void {
+            tooltipElement.className = ["omnigrid-cell-tooltip", className].filter(Boolean).join(" ");
+            const rendered: unknown = renderer ? renderer(text, context) : text;
+            if (isSnippet<SvelteCellTooltipParams>(rendered)) {
+                const params: SvelteCellTooltipParams = { text, context };
+                if (tooltipSnippet && tooltipSnippetDefinition === rendered) {
+                    tooltipSnippet.update(rendered, params);
+                } else {
+                    disposeTooltipSnippet();
+                    tooltipElement.replaceChildren();
+                    tooltipSnippet = mountSnippet(tooltipElement, rendered, params);
+                    tooltipSnippetDefinition = rendered;
+                }
+                return;
+            }
+
+            disposeTooltipSnippet();
+            setContent(tooltipElement, rendered);
+        }
+
+        function positionTooltip(
+            text: string,
+            anchorRect: DOMRect,
+            pointer: { clientX: number; clientY: number },
+            source: SvelteCellTooltipRenderContext["source"],
+            columnId: string | undefined,
+            renderer: SvelteCellTooltipRenderer | undefined,
+            className: string | undefined,
+        ): void {
+            let placement: SvelteCellTooltipRenderContext["placement"] = "bottom";
+            let context: SvelteCellTooltipRenderContext = { anchorRect, pointer, source, columnId, placement };
+            renderTooltipContent(text, context, renderer, className);
+            let rect: DOMRect = tooltipElement.getBoundingClientRect();
+            const belowTop: number = anchorRect.bottom + 6;
+            placement = belowTop + rect.height <= window.innerHeight - 8 ? "bottom" : "top";
+            if (placement === "top") {
+                context = { anchorRect, pointer, source, columnId, placement };
+                renderTooltipContent(text, context, renderer, className);
+                rect = tooltipElement.getBoundingClientRect();
+            }
+
+            const left: number = Math.max(8, Math.min(anchorRect.left, window.innerWidth - rect.width - 8));
+            const top: number =
+                placement === "bottom" ? belowTop : Math.max(8, anchorRect.top - rect.height - 6);
+            tooltipElement.style.left = `${left}px`;
+            tooltipElement.style.top = `${top}px`;
+            tooltipElement.dataset.placement = placement;
+            tooltipElement.style.setProperty(
+                "--omnigrid-tooltip-arrow-x",
+                `${Math.max(8, Math.min(pointer.clientX - left, rect.width - 8))}px`,
+            );
+            tooltipElement.style.setProperty("--omnigrid-tooltip-arrow-y", placement === "bottom" ? "0px" : `${rect.height}px`);
+        }
+
+        const handlePointerOver = (event: PointerEvent): void => {
+            if (!(event.target instanceof Element)) return;
+            const cellContainer: HTMLElement | null = event.target.closest<HTMLElement>(
+                '[role="cell"], [role="columnheader"]',
+            );
+            if (!cellContainer || !rootElement.contains(cellContainer)) {
+                dismissTooltip();
+                return;
+            }
+            if (activeTooltipContainer === cellContainer) {
+                if (!activeHoverTarget?.contains(event.target)) dismissTooltip();
+                return;
+            }
+
+            const isCell: boolean = cellContainer.getAttribute("role") === "cell";
+            const content: HTMLElement | null = isCell
+                ? cellContainer.querySelector<HTMLElement>(".omnigrid-cell-content")
+                : (cellContainer.querySelector<HTMLElement>(".omnigrid-header-label") ?? cellContainer);
+            if (!content || (!isCell && !content.contains(event.target))) {
+                dismissTooltip();
+                return;
+            }
+            const nestedTruncation: HTMLElement | null = isCell
+                ? content.querySelector<HTMLElement>(".omnigrid-cell-truncated")
+                : null;
+            const overflowTarget: HTMLElement | null =
+                nestedTruncation && isOverflowed(nestedTruncation)
+                    ? nestedTruncation
+                    : isOverflowed(content)
+                      ? content
+                      : null;
+            const text: string = content.textContent ?? "";
+            if (!overflowTarget || !text) {
+                dismissTooltip();
+                return;
+            }
+
+            const columnId: string | undefined = isCell ? cellContainer.dataset.columnId : undefined;
+            const columnOptions: CellTooltipOptions | undefined =
+                isCell && columnId ? getColumnTooltipOptions(columnId) : undefined;
+            const renderer: SvelteCellTooltipRenderer | undefined =
+                columnOptions?.renderer ?? options.cellTooltipRenderer;
+            const tooltipClassName: string | undefined =
+                columnOptions?.className ?? options.cellTooltipClassName;
+            const anchorRect: DOMRect = overflowTarget.getBoundingClientRect();
+            const pointer: { clientX: number; clientY: number } = { clientX: event.clientX, clientY: event.clientY };
+            activeTooltipContainer = cellContainer;
+            activeHoverTarget = overflowTarget;
+            copyThemeVariables(tooltipPortal);
+            tooltipElement.style.display = "block";
+            positionTooltip(text, anchorRect, pointer, isCell ? "cell" : "header", columnId, renderer, tooltipClassName);
+        };
+
+        const handlePointerOut = (event: PointerEvent): void => {
+            if (!activeTooltipContainer || !(event.target instanceof Node) || !activeTooltipContainer.contains(event.target)) return;
+            if (event.relatedTarget instanceof Node && activeTooltipContainer.contains(event.relatedTarget)) return;
+            dismissTooltip();
+        };
+
+        function popupFocusPath(active: Element): number[] {
+            const path: number[] = [];
+            let current: Node | null = active;
+            while (current && current !== popupElement) {
+                const parent: Node | null = current.parentNode;
+                if (!parent) return [];
+                const index: number = Array.from(parent.childNodes).indexOf(current);
+                if (index < 0) return [];
+                path.unshift(index);
+                current = parent;
+            }
+            return current === popupElement ? path : [];
+        }
+
+        function syncPopup(popup: UIPopupDescriptor | null): void {
+            for (const dispose of popupControlSnippetDisposers) dispose();
+            popupControlSnippetDisposers.clear();
+            for (const dispose of popupControlDisposers) dispose();
+            popupControlDisposers.clear();
+            if (!popup) {
+                detachPopupListeners();
+                popupElement.replaceChildren();
+                popupElement.style.display = "none";
+                return;
+            }
+            attachPopupListeners();
+
+            const active: Element | null = document.activeElement;
+            const focusIsInPopup: boolean = active instanceof HTMLElement && popupElement.contains(active);
+            const focusId: string | undefined =
+                focusIsInPopup && active instanceof HTMLElement
+                    ? active.dataset.omnigridControlId || active.id || undefined
+                    : undefined;
+            const focusPath: number[] = focusIsInPopup && active ? popupFocusPath(active) : [];
+            const selectionStart: number | null =
+                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
+                    ? active.selectionStart
+                    : null;
+            const selectionEnd: number | null =
+                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
+                    ? active.selectionEnd
+                    : null;
+            const scrollTop: number = popupElement.scrollTop;
+            const scrollLeft: number = popupElement.scrollLeft;
+
+            popupElement.replaceChildren();
+            popupElement.className = ["omnigrid-popup", popup.className].filter(Boolean).join(" ");
+            popupElement.setAttribute("role", "dialog");
+            popupElement.setAttribute("aria-label", popup.title ?? popup.id);
+            popupElement.dataset.omnigridPopupId = popup.id;
+            if (popup.title) {
+                const title: HTMLDivElement = document.createElement("div");
+                title.className = "omnigrid-popup-title";
+                title.textContent = popup.title;
+                popupElement.appendChild(title);
+            }
+
+            const context: SlotRenderContext<T> = { api: grid, state: grid.getState() };
+            for (const control of popup.controls) {
+                const node: Node | null = materializeSlotContent(
+                    control,
+                    context,
+                    grid,
+                    {},
+                    options.controlRenderers,
+                    mountPopupControlSnippet,
+                    undefined,
+                    registerPopupControlCleanup,
+                );
+                if (node) popupElement.appendChild(node);
+            }
+
+            copyThemeVariables(popupPortal);
+            popupElement.style.display = "flex";
+            popupElement.style.position = "fixed";
+            popupElement.style.transform = "none";
+            const rootRect: DOMRect = rootElement.getBoundingClientRect();
+            const minLeft: number = rootRect.left + 8;
+            const maxRight: number = rootRect.right - 8;
+            const availableWidth: number = Math.max(0, maxRight - minLeft);
+            popupElement.style.maxWidth = `${availableWidth}px`;
+            popupElement.style.minWidth = `${Math.min(200, availableWidth)}px`;
+            const rect: DOMRect = popupElement.getBoundingClientRect();
+            let left: number;
+            let top: number;
+            if (popup.anchor) {
+                const anchorWidth: number = popup.anchor.width ?? 0;
+                const anchorHeight: number = popup.anchor.height ?? 0;
+                const rightAlignedLeft: number = popup.anchor.x + anchorWidth - rect.width;
+                const defaultLeft: number = popup.placement === "bottom-end" ? rightAlignedLeft : popup.anchor.x;
+                const desiredLeft: number =
+                    defaultLeft + rect.width > maxRight || defaultLeft < minLeft ? rightAlignedLeft : defaultLeft;
+                const maxLeft: number = Math.max(minLeft, maxRight - rect.width);
+                left = Math.min(Math.max(desiredLeft, minLeft), maxLeft);
+                top = popup.anchor.y + anchorHeight;
+            } else {
+                left = rootRect.left + (rootRect.width - rect.width) / 2;
+                top = rootRect.top + (rootRect.height - rect.height) / 2;
+            }
+            popupElement.style.left = `${left}px`;
+            popupElement.style.top = `${top}px`;
+            popupElement.scrollTop = scrollTop;
+            popupElement.scrollLeft = scrollLeft;
+
+            if (focusIsInPopup) {
+                const focusable: HTMLElement[] = Array.from(
+                    popupElement.querySelectorAll<HTMLElement>("input, button, select, textarea, [tabindex]"),
+                );
+                let restored: HTMLElement | undefined = focusId
+                    ? focusable.find(
+                          (element) =>
+                              element.dataset.omnigridControlId === focusId || element.id === focusId,
+                      )
+                    : undefined;
+                if (!restored && focusPath.length > 0) {
+                    let target: Node = popupElement;
+                    let pathResolved: boolean = true;
+                    for (const index of focusPath) {
+                        const child: Node | null = target.childNodes.item(index);
+                        if (!child) {
+                            pathResolved = false;
+                            break;
+                        }
+                        target = child;
+                    }
+                    if (pathResolved && target instanceof HTMLElement && popupElement.contains(target)) restored = target;
+                }
+                if (restored) {
+                    restored.focus({ preventScroll: true });
+                    if (
+                        restored instanceof HTMLInputElement &&
+                        selectionStart !== null &&
+                        selectionEnd !== null &&
+                        (restored.type === "text" || restored.type === "search")
+                    ) {
+                        restored.setSelectionRange(selectionStart, selectionEnd);
+                    }
+                }
+            }
+        }
+
+        const handlePopupScroll = (event: Event): void => {
+            const target: EventTarget | null = event.target;
+            if (target instanceof Node && popupElement.contains(target)) return;
+            if (target instanceof Element && target.closest("[data-omnigrid-filter-trigger], [data-omnigrid-nested-popup]")) return;
+            grid.closePopup();
+        };
+
+        const handlePopupPointerDown = (event: PointerEvent): void => {
+            const popup: UIPopupDescriptor | null = grid.getPopup();
+            if (!popup || popup.closeOnOutsideClick === false) return;
+            if (event.target instanceof Element && event.target.closest("[data-omnigrid-filter-trigger], [data-omnigrid-nested-popup]")) {
+                return;
+            }
+            if (event.target instanceof Node && !popupElement.contains(event.target)) grid.closePopup();
+        };
+
+        const handlePopupKeyDown = (event: KeyboardEvent): void => {
+            const popup: UIPopupDescriptor | null = grid.getPopup();
+            if (popup && popup.closeOnEscape !== false && event.key === "Escape") grid.closePopup();
+        };
+
+        function attachPopupListeners(): void {
+            if (popupListenersAttached) return;
+            popupListenersAttached = true;
+            document.addEventListener("scroll", handlePopupScroll, { capture: true, passive: true });
+            window.addEventListener("scroll", handlePopupScroll, { passive: true });
+            document.addEventListener("pointerdown", handlePopupPointerDown);
+            document.addEventListener("keydown", handlePopupKeyDown);
+        }
+
+        function detachPopupListeners(): void {
+            if (!popupListenersAttached) return;
+            popupListenersAttached = false;
+            document.removeEventListener("scroll", handlePopupScroll, true);
+            window.removeEventListener("scroll", handlePopupScroll);
+            document.removeEventListener("pointerdown", handlePopupPointerDown);
+            document.removeEventListener("keydown", handlePopupKeyDown);
+        }
+
+        const unsubscribePopup: () => void = grid.on("popupChange", syncPopup);
+        refreshPopup = () => syncPopup(grid.getPopup());
+        refreshPopup();
+
+        rootElement.addEventListener("pointerover", handlePointerOver);
+        rootElement.addEventListener("pointerout", handlePointerOut);
+        rootElement.addEventListener("scroll", dismissTooltip, { capture: true, passive: true });
+        window.addEventListener("scroll", dismissTooltip, true);
+        window.addEventListener("resize", dismissTooltip);
+
+        const observer: ResizeObserver = new ResizeObserver(measureViewport);
+        observer.observe(horizontalViewport);
+        measureViewport();
+        syncSlots();
+        onGridReady?.(grid);
+
+        return () => {
+            mounted = false;
+            observer.disconnect();
+            unsubscribePopup();
+            detachPopupListeners();
+            refreshPopup = null;
+            rootElement.removeEventListener("pointerover", handlePointerOver);
+            rootElement.removeEventListener("pointerout", handlePointerOut);
+            rootElement.removeEventListener("scroll", dismissTooltip, true);
+            window.removeEventListener("scroll", dismissTooltip, true);
+            window.removeEventListener("resize", dismissTooltip);
+            dismissTooltip();
+            tooltipPortal.remove();
+            popupElement.replaceChildren();
+            for (const dispose of popupControlSnippetDisposers) dispose();
+            popupControlSnippetDisposers.clear();
+            for (const dispose of popupControlDisposers) dispose();
+            popupControlDisposers.clear();
+            popupPortal.remove();
+            if (frameId !== 0) cancelAnimationFrame(frameId);
+            if (heightFlushFrameId !== 0) cancelAnimationFrame(heightFlushFrameId);
+            if (anchorFlushTimerId !== 0) window.clearTimeout(anchorFlushTimerId);
+            heightFlushFrameId = 0;
+            anchorFlushTimerId = 0;
+            pendingHeightCount = 0;
+            pendingHeightCorrection = 0;
+            pendingAnchorCorrection = 0;
+            for (const layer of [layers.left, layers.center, layers.right]) destroyPoolLayer(layer);
+            disposeOverlaySnippet();
+            for (const dispose of slotSnippetDisposers) dispose();
+            slotSnippetDisposers.clear();
+            for (const dispose of slotControlDisposers) dispose();
+            slotControlDisposers.clear();
+            bodyOverlay.replaceChildren();
+            fullOverlay.replaceChildren();
+            for (const dispose of activeSnippetDisposers) dispose();
+            headerSnippetMounts = [];
+            for (const dispose of headerExtensionSnippetDisposers) dispose();
+            headerExtensionSnippetDisposers.clear();
+            for (const dispose of headerExtensionControlDisposers) dispose();
+            headerExtensionControlDisposers.clear();
+        };
+    });
+</script>
+
+<div bind:this={rootElement} class="omnigrid-root {className}" style={rootStyle}>
+    <div class="omnigrid-layout" style="height: 100%; min-height: 0; position: relative;">
+        <div bind:this={topSlot} class="omnigrid-slot omnigrid-slot-top" style="display: none;"></div>
+        <div class="omnigrid-layout-body" style="min-height: 0;">
+            <div bind:this={leftSlot} class="omnigrid-slot omnigrid-slot-left" style="display: none;"></div>
+            <div
+                bind:this={viewportContainer}
+                class="omnigrid-viewport-container"
+                style="flex: 1 1 0; min-height: 0; min-width: 0; position: relative; width: 100%;"
+            >
+                <div
+                    bind:this={horizontalViewport}
+                    class="omnigrid-horizontal-viewport"
+                    data-horizontal-scroll-viewport="true"
+                    role="table"
+                    aria-label={ariaLabel}
+                    onscroll={handleScroll}
+                >
+                    <div bind:this={headerViewport} class="omnigrid-header-viewport" role="rowgroup">
+                        <div bind:this={headerRow} class="omnigrid-header-stack">
+                            <div bind:this={leftHeaderPane}></div>
+                            <div bind:this={centralHeaderPane}></div>
+                            <div bind:this={rightHeaderPane}></div>
+                        </div>
+                    </div>
+                    <div bind:this={rowContent} data-row-content="true" role="rowgroup">
+                        <div bind:this={leftRowsPane} class="omnigrid-pinned omnigrid-pinned-left">
+                            <div bind:this={leftRowsLayer} data-pool-layer="true" data-pool-layer-name="left" role="rowgroup"></div>
+                        </div>
+                        <div bind:this={centralRowsPane} class="omnigrid-scrollable">
+                            <div bind:this={rowsLayer} data-pool-layer="true" data-pool-layer-name="center" role="rowgroup"></div>
+                        </div>
+                        <div bind:this={rightRowsPane} class="omnigrid-pinned omnigrid-pinned-right">
+                            <div bind:this={rightRowsLayer} data-pool-layer="true" data-pool-layer-name="right" role="rowgroup"></div>
+                        </div>
+                    </div>
+                </div>
+                <div bind:this={bodyTopSlot} class="omnigrid-slot omnigrid-slot-bodyTop" style="display: none;"></div>
+                <div bind:this={bodyBottomSlot} class="omnigrid-slot omnigrid-slot-bodyBottom" style="display: none;"></div>
+                <div
+                    bind:this={bodyOverlay}
+                    class="omnigrid-overlay omnigrid-overlay-body"
+                    role="status"
+                    aria-live="polite"
+                    style="display: none;"
+                ></div>
+                <div
+                    bind:this={verticalViewport}
+                    class="omnigrid-vertical-scrollport"
+                    data-scroll-viewport="true"
+                    data-vertical-scroll-viewport="true"
+                    aria-hidden="true"
+                    onscroll={handleScroll}
+                >
+                    <div bind:this={verticalSpacer} aria-hidden="true"></div>
+                </div>
+            </div>
+            <div bind:this={rightSlot} class="omnigrid-slot omnigrid-slot-right" style="display: none;"></div>
+        </div>
+        <div bind:this={bottomSlot} class="omnigrid-slot omnigrid-slot-bottom" style="display: none;"></div>
+        <div
+            bind:this={fullOverlay}
+            class="omnigrid-overlay omnigrid-overlay-full"
+            role="status"
+            aria-live="polite"
+            style="display: none;"
+        ></div>
+    </div>
+</div>
+
+<style>
+    .omnigrid-horizontal-viewport {
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        position: relative;
+        touch-action: pan-x;
+    }
+
+    .omnigrid-header-viewport {
+        position: relative;
+        z-index: 1;
+    }
+
+    .omnigrid-header-stack {
+        height: 100%;
+        overflow: visible;
+        position: relative;
+    }
+
+    .omnigrid-header-group-cell {
+        font-weight: 600;
+    }
+
+    .omnigrid-header-cell {
+        height: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :global([role="columnheader"]) {
+        align-items: center;
+        display: flex;
+        padding: 0 calc(12px * var(--omnigrid-scale, 1));
+    }
+
+    [data-row-content="true"] {
+        position: relative;
+    }
+
+    [data-pool-layer="true"] {
+        overflow: hidden;
+        position: relative;
+        transform: translateZ(0);
+        will-change: transform;
+    }
+
+    .omnigrid-vertical-scrollport {
+        bottom: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        position: absolute;
+        right: 0;
+        scrollbar-gutter: auto;
+        width: 16px;
+        z-index: 5;
+    }
+</style>

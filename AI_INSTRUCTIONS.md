@@ -11,7 +11,8 @@ This repo publishes the installable `@omnigrid/*` packages. Each package may car
 | Path | Package(s) | Responsibility |
 |------|-----------|----------------|
 | `core/` | `@omnigrid/core` | Framework-agnostic engine: state, events, data pipeline, 2D virtualization, DOM-pool mapping, slots, icons, plugins. MIT, zero deps. |
-| `adapters/react/` | `@omnigrid/react` | Thin React adapter/renderer. The only layer that may touch the DOM. |
+| `adapters/react/` | `@omnigrid/react` | Thin React adapter/renderer; owns React DOM integration. |
+| `adapters/svelte/` | `@omnigrid/svelte` | Native Svelte 5 adapter/renderer; owns Svelte DOM integration. |
 | `plugins/base/sorting/` | `@omnigrid/sorting-plugin` | Free MIT plugin: column sorting. |
 | `plugins/base/selection/` | `@omnigrid/selection-plugin` | Free MIT plugin: row/cell selection + checkbox column. |
 | `plugins/base/pagination/` | `@omnigrid/pagination-plugin` | Free MIT plugin: client/server pagination + pager in a slot. |
@@ -32,8 +33,8 @@ relative imports outside a package.
 - NOT mutate or query the DOM — viewport dimensions and scroll feed in through explicit API calls (`setViewport`, `getScrollPosition`), DOM effects happen through adapter-injected bindings;
 - NOT import any runtime dependency (package has zero deps).
 
-All code that touches the DOM belongs exclusively in `omnigrid/adapters/react/**`
-(and future `adapters/vue`, `adapters/svelte`, …).
+All code that touches the DOM belongs exclusively in a framework adapter under
+`omnigrid/adapters/**`, never in the core.
 
 ## 3. Adapters are thin
 

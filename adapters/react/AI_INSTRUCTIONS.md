@@ -5,8 +5,8 @@ package-specific rules.
 
 ## Purpose
 
-The React adapter: renders the headless `Grid` into the DOM. This is the ONLY package in this
-repository that may touch the DOM.
+The React adapter renders the headless `Grid` into the DOM. DOM integration belongs to framework
+adapters under `adapters/*`; core remains DOM-free.
 
 ## Rules
 

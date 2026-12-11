@@ -1,0 +1,225 @@
+import type {
+    CellRenderParams,
+    ColumnDef,
+    ColumnGroupDef,
+    ColumnLeafDef,
+    Grid,
+    GridOptions,
+    GridState,
+    GroupRowRenderParams,
+    OverlayComponentProps,
+    SlotRenderContext,
+    UIControlDescriptor,
+} from "@omnigrid/core";
+import type { Snippet } from "svelte";
+
+/**
+ * Content returned by Svelte adapter renderers.
+ *
+ * A snippet receives the same params as its renderer callback. Components can
+ * be composed inside a snippet using normal Svelte markup.
+ *
+ * @api
+ */
+export type SvelteRenderable<TParams> = string | number | boolean | null | undefined | Node | Snippet<[TParams]>;
+
+/**
+ * Svelte-native renderer for a grouped row's group cell.
+ *
+ * @api
+ */
+export type SvelteGroupRowRenderer<T> = (params: GroupRowRenderParams<T>) => SvelteRenderable<GroupRowRenderParams<T>>;
+
+/**
+ * Svelte-native renderer for an active grid overlay. Supports the props-based
+ * callback and the legacy `(payload, state)` callback shape.
+ *
+ * @api
+ */
+export type SvelteOverlayRenderer<T> =
+    | ((params: OverlayComponentProps<T>) => SvelteRenderable<OverlayComponentProps<T>>)
+    | ((payload: unknown, state: GridState<T>) => SvelteRenderable<OverlayComponentProps<T>>);
+
+/**
+ * Parameters passed to a Svelte snippet returned by a slot component renderer.
+ *
+ * @api
+ */
+export interface SvelteSlotComponentParams<T> {
+    /** Framework-agnostic payload stored in the core slot descriptor. */
+    payload: unknown;
+    /** Current grid API, state snapshot, and slot position. */
+    context: SlotRenderContext<T>;
+}
+
+/**
+ * Svelte-native renderer registered for a headless slot component kind.
+ *
+ * @api
+ */
+export type SvelteSlotRenderer<T> = (
+    payload: unknown,
+    context: SlotRenderContext<T>,
+) => SvelteRenderable<SvelteSlotComponentParams<T>>;
+
+/**
+ * Registry of Svelte-native renderers for `SlotComponentContent`.
+ *
+ * @api
+ */
+export type SvelteSlotComponentRegistry<T> = Record<string, SvelteSlotRenderer<T>>;
+
+/**
+ * Viewport context supplied to a Svelte cell or header tooltip renderer.
+ *
+ * @api
+ */
+export interface SvelteCellTooltipRenderContext {
+    /** Bounds of the truncated cell text or header in viewport coordinates. */
+    anchorRect: DOMRectReadOnly;
+    /** Pointer position in viewport coordinates, or `null` when unavailable. */
+    pointer: { clientX: number; clientY: number } | null;
+    /** Whether the truncated content belongs to a data cell or a header. */
+    source: "cell" | "header";
+    /** Data-cell column identifier; group headers may not have one. */
+    columnId?: string;
+    /** Resolved side of the anchor after viewport collision handling. */
+    placement: "top" | "bottom";
+}
+
+/**
+ * Props passed to a Svelte snippet returned by a cell tooltip renderer.
+ *
+ * @api
+ */
+export interface SvelteCellTooltipParams {
+    /** Full text from the truncated cell or header. */
+    text: string;
+    /** Anchor and pointer details for positioning-aware tooltip content. */
+    context: SvelteCellTooltipRenderContext;
+}
+
+/**
+ * Svelte-native renderer for truncated cell or header text.
+ *
+ * @api
+ */
+export type SvelteCellTooltipRenderer = (
+    text: string,
+    context: SvelteCellTooltipRenderContext,
+) => SvelteRenderable<SvelteCellTooltipParams>;
+
+/**
+ * Parameters passed to a custom Svelte control renderer and its returned snippet.
+ *
+ * @api
+ */
+export interface SvelteControlRendererParams {
+    /** Framework-agnostic control descriptor supplied by core or a plugin. */
+    descriptor: UIControlDescriptor;
+    /** Resolves a registered grid icon to a DOM node. */
+    resolveIcon: (name: string) => Node | null;
+}
+
+/**
+ * Svelte-native renderer for one core UI-control kind.
+ *
+ * @api
+ */
+export type SvelteControlRenderer = (params: SvelteControlRendererParams) => SvelteRenderable<SvelteControlRendererParams>;
+
+/**
+ * Partial map of UI-control kinds to adapter-native overrides.
+ *
+ * @api
+ */
+export type SvelteControlRenderers = Partial<Record<UIControlDescriptor["type"], SvelteControlRenderer>>;
+
+/**
+ * Leaf column definition with Svelte-native cell and header renderer output.
+ *
+ * @api
+ */
+export type SvelteColumnLeafDef<T> = Omit<
+    ColumnLeafDef<T>,
+    "cellRenderer" | "headerRenderer" | "cellTooltipRenderer" | "cellTooltipClassName"
+> & {
+    /** Returns scalar/DOM content or a Svelte snippet that receives cell params. @api */
+    cellRenderer?: (params: CellRenderParams<T>) => SvelteRenderable<CellRenderParams<T>>;
+    /** Returns scalar/DOM content or a Svelte snippet that receives the column. @api */
+    headerRenderer?: (column: ColumnDef<T>) => SvelteRenderable<ColumnDef<T>>;
+    /** Overrides the grid-level renderer for this column's truncated content. @api */
+    cellTooltipRenderer?: SvelteCellTooltipRenderer;
+    /** Overrides the grid-level class for this column's truncated tooltip. @api */
+    cellTooltipClassName?: string;
+};
+
+/**
+ * Column group definition whose children use Svelte column types.
+ *
+ * @api
+ */
+export type SvelteColumnGroupDef<T> = Omit<ColumnGroupDef<T>, "children" | "headerRenderer"> & {
+    /** Child columns in this group. @api */
+    children: SvelteColumnDef<T>[];
+    /** Returns scalar/DOM content or a Svelte snippet that receives the group. @api */
+    headerRenderer?: (group: ColumnDef<T>) => SvelteRenderable<ColumnDef<T>>;
+};
+
+/**
+ * Leaf or grouped column definition accepted by the Svelte adapter.
+ *
+ * @api
+ */
+export type SvelteColumnDef<T> = SvelteColumnLeafDef<T> | SvelteColumnGroupDef<T>;
+
+/**
+ * Core grid options with renderer callbacks typed for Svelte output.
+ *
+ * @api
+ */
+export type SvelteGridOptions<T> = Omit<
+    GridOptions<T>,
+    | "columns"
+    | "defaultColumnDef"
+    | "overlayComponents"
+    | "slotComponents"
+    | "cellTooltipRenderer"
+    | "cellTooltipClassName"
+    | "controlRenderers"
+> & {
+    /** Column definitions; inferred from the first data row when omitted. @api */
+    columns?: SvelteColumnDef<T>[];
+    /** Default leaf-column options. @api */
+    defaultColumnDef?: Partial<Omit<SvelteColumnLeafDef<T>, "id" | "header">>;
+    /** Svelte-native custom overlay renderers keyed by overlay type or renderer identifier. @api */
+    overlayComponents?: Record<string, SvelteOverlayRenderer<T>>;
+    /** Svelte-native renderers for components mounted into core slots. @api */
+    slotComponents?: SvelteSlotComponentRegistry<T>;
+    /** Svelte-native renderer for truncated cell and header content. @api */
+    cellTooltipRenderer?: SvelteCellTooltipRenderer;
+    /** Additional class applied to truncated cell and header tooltips. @api */
+    cellTooltipClassName?: string;
+    /** Svelte-native overrides for core UI-control descriptors. @api */
+    controlRenderers?: SvelteControlRenderers;
+};
+
+/**
+ * Props accepted by the Svelte 5 grid component.
+ *
+ * @api
+ */
+export interface OmniGridProps<T> {
+    /** Grid options. Changed references are synchronized to the existing core instance. @api */
+    options: Omit<SvelteGridOptions<T>, "onGridReady">;
+    /** Component height in pixels or a CSS length. @default 400 @api */
+    height?: number | string;
+    /** Additional class on the grid root. @api */
+    className?: string;
+    /** Accessible name of the grid. @default "Data grid" @api */
+    ariaLabel?: string;
+    /** Additional CSS declarations for the grid root. @api */
+    style?: string;
+    /** Called after the grid DOM is mounted and measured. @api */
+    onGridReady?: (grid: Grid<T>) => void;
+}

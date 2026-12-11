@@ -4,6 +4,7 @@ node_modules/
 # --- Артефакты сборки (Build artifacts) ---
 dist/
 build/
+.svelte-kit/
 *.tsbuildinfo
 
 # --- Кэш turbo (turborepo) ---

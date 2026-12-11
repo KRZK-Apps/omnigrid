@@ -4,7 +4,9 @@
 
 Framework-agnostic headless core for **OmniGrid** — a high-performance, extensible data grid written in strict TypeScript with zero runtime dependencies.
 
-It has **no DOM and no UI framework imports**. The core manages state, data pipelines, 2D virtualization, slots, and plugins, while UI adapters (such as `@omnigrid/react`) handle rendering.
+It has **no DOM and no UI framework imports**. The core manages state, data pipelines, 2D
+virtualization, slots, and plugins, while UI adapters handle rendering. `@omnigrid/react` is
+available; the Svelte 5 adapter is under development.
 
 ## Key benefits
 
@@ -37,7 +39,8 @@ const grid = new Grid<Row>({
 });
 ```
 
-For UI rendering, use a framework adapter such as `@omnigrid/react`.
+For UI rendering, use the available `@omnigrid/react` adapter. The Svelte 5 adapter is under
+development.
 
 ## Documentation & Links
 

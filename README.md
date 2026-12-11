@@ -3,8 +3,9 @@
 A high-performance, framework-agnostic **headless data grid** for TypeScript.
 
 The engine (`@omnigrid/core`) owns data, state, geometry, and 2D virtualization and never touches
-the DOM. Thin adapters render it into a UI (React available today), and optional behavior ships as
-plugins. Free **Base** plugins are MIT; commercial **Pro** plugins are distributed separately.
+the DOM. Thin adapters render it into a UI (React available today, Svelte 5 adapter in early
+development), and optional behavior ships as plugins. Free **Base** plugins are MIT; commercial
+**Pro** plugins are distributed separately.
 
 ## Key capabilities
 
@@ -27,6 +28,7 @@ plugins. Free **Base** plugins are MIT; commercial **Pro** plugins are distribut
 | `@omnigrid/core`                  | Headless engine: state store, events, data pipeline, virtualization, slots, icons |
 | **Adapters**                      |                                                                                   |
 | `@omnigrid/react`                 | React adapter/renderer (DOM layer)                                                |
+| `@omnigrid/svelte`                | Early Svelte 5 adapter with initial virtualized grid renderer                     |
 | **Plugins**                       |                                                                                   |
 | `@omnigrid/sorting-plugin`        | Column sorting (single + multi)                                                   |
 | `@omnigrid/selection-plugin`      | Row/cell selection, checkbox column                                               |
@@ -102,6 +104,8 @@ grid.destroy();
   `AI_INSTRUCTIONS.md` (e.g. [`core/AI_INSTRUCTIONS.md`](core/AI_INSTRUCTIONS.md)).
 - [`core/README.md`](core/README.md) — core API contracts: `GridApi`, `ColumnDef`, `GridOptions`.
 - [`adapters/react/README.md`](adapters/react/README.md) — React adapter details.
+- [`adapters/svelte/README.md`](adapters/svelte/README.md) — Svelte 5 adapter status and current API.
+- [`adapters/svelte/ARCHITECTURE.md`](adapters/svelte/ARCHITECTURE.md) — Svelte adapter invariants and parity checklist.
 - Every package has its own `README.md` (usage, options) and `AI_INSTRUCTIONS.md` (dev rules).
 - Architecture documents live in the workspace `doc/` folder.
 
