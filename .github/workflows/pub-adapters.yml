@@ -7,10 +7,10 @@ on:
                 description: "Package to publish"
                 type: choice
                 required: true
-            default: react
-            options:
-                - react
-                - svelte
+                default: react
+                options:
+                    - react
+                    - svelte
             tag:
                 description: "npm dist-tag (for example: latest, next)"
                 type: string
