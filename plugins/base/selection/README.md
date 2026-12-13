@@ -1,4 +1,6 @@
-![NPM License](https://img.shields.io/npm/l/@omnigrid/selection-plugin)
+[![Powered by OmniGrid](https://img.shields.io/badge/Powered%20by-OmniGrid-10b981)](https://omnigrid.cc)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Ready-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 # @omnigrid/selection-plugin
 
