@@ -7,6 +7,8 @@ the DOM. Thin adapters render it into a UI (React available today, Svelte 5 adap
 development), and optional behavior ships as plugins. Free **Base** plugins are MIT; commercial
 **Pro** plugins are distributed separately.
 
+![OmniGrid](docs/images/omnigrid.png)
+
 ## Key capabilities
 
 - **Headless core** — zero runtime dependencies, no DOM, no framework imports, runs in Node.
