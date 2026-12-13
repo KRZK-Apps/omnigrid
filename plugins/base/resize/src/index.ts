@@ -1,12 +1,4 @@
-import type {
-    ColumnDef,
-    ColumnLeafDef,
-    GridApi,
-    GridPlugin,
-    SlotNodeContent,
-    SlotNodeEvent,
-    SlotRenderContext,
-} from "@omnigrid/core";
+import type { ColumnDef, ColumnLeafDef, GridApi, GridPlugin, SlotNodeContent, SlotNodeEvent, SlotRenderContext } from "@omnigrid/core";
 import { flattenColumns, isColumnGroup } from "@omnigrid/core";
 
 import type { ColumnResizeGuide, ColumnResizePluginOptions } from "./types.js";
@@ -107,9 +99,7 @@ export class ColumnResizePlugin<T> implements GridPlugin<T> {
 
         const updated = this.updateColumns(columns, (leaf) => {
             if (leaf.id === columnId) {
-                return leaf.flex && leaf.flex > 0 && leaf.width === undefined
-                    ? this.withFixedWidth(leaf, nextWidth)
-                    : { ...leaf, width: nextWidth };
+                return leaf.flex && leaf.flex > 0 && leaf.width === undefined ? this.withFixedWidth(leaf, nextWidth) : { ...leaf, width: nextWidth };
             }
             const fixedWidth = fixedFlexWidths.get(leaf.id);
             return fixedWidth === undefined ? leaf : this.withFixedWidth(leaf, fixedWidth);
@@ -303,10 +293,7 @@ export class ColumnResizePlugin<T> implements GridPlugin<T> {
     }
 
     private createResizeHandleNode(column: ColumnLeafDef<T>): SlotNodeContent<T> {
-        const handleClass =
-            column.pinned === "right"
-                ? "omnigrid-column-resize-handle omnigrid-column-resize-handle-left"
-                : "omnigrid-column-resize-handle";
+        const handleClass = column.pinned === "right" ? "omnigrid-column-resize-handle omnigrid-column-resize-handle-left" : "omnigrid-column-resize-handle";
         return {
             type: "node",
             tag: "span",
@@ -314,10 +301,7 @@ export class ColumnResizePlugin<T> implements GridPlugin<T> {
                 class: handleClass,
                 "aria-hidden": true,
                 title: "Resize column",
-                style:
-                    column.pinned === "right"
-                        ? "position:absolute; top:0; bottom:0; left:-8px;"
-                        : "position:absolute; top:0; bottom:0; right:-8px;",
+                style: column.pinned === "right" ? "position:absolute; top:0; bottom:0; left:-8px;" : "position:absolute; top:0; bottom:0; right:-8px;",
             },
             on: {
                 pointerdown: (_context: SlotRenderContext<T>, event: SlotNodeEvent) => {
@@ -418,10 +402,7 @@ export class ColumnResizePlugin<T> implements GridPlugin<T> {
         return (row as Record<string, unknown>)[String(column.field)];
     }
 
-    private updateColumns(
-        columns: ColumnDef<T>[],
-        updater: (column: ColumnLeafDef<T>) => ColumnLeafDef<T>,
-    ): ColumnDef<T>[] {
+    private updateColumns(columns: ColumnDef<T>[], updater: (column: ColumnLeafDef<T>) => ColumnLeafDef<T>): ColumnDef<T>[] {
         return columns.map((column) => {
             if (isColumnGroup(column)) {
                 return { ...column, children: this.updateColumns(column.children, updater) };
