@@ -68,7 +68,7 @@
 .omnigrid-group-cell-content {
     align-items: center;
     display: flex;
-    gap: 6px;
+    gap: calc(6px * var(--omnigrid-scale, 1));
     max-width: 100%;
     min-width: 0;
     overflow: hidden;
@@ -187,7 +187,11 @@
     transition:
         opacity 120ms ease,
         background-color 120ms ease;
-    background: color-mix(in srgb, var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%, transparent);
+    background: color-mix(
+        in srgb,
+        var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%,
+        transparent
+    );
 }
 
 .omnigrid-column-resize-handle-left {
@@ -213,7 +217,29 @@
     opacity: 1;
 }
 
-/* Pinned panes have no border so their contents stay aligned to core-computed offsets. */
+.omnigrid-column-resize-handle.omnigrid-column-resize-handle-active {
+    opacity: 1;
+    transition: none;
+}
+
+.omnigrid-adapter-svelte .omnigrid-column-resize-handle {
+    --omnigrid-resize-handle-tint: color-mix(
+        in srgb,
+        var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%,
+        transparent
+    );
+    background: linear-gradient(to right, var(--omnigrid-resize-handle-tint) 0 50%, transparent 50% 100%);
+}
+
+.omnigrid-adapter-svelte .omnigrid-column-resize-handle-left {
+    background: linear-gradient(to left, var(--omnigrid-resize-handle-tint) 0 50%, transparent 50% 100%);
+}
+
+.omnigrid-scrollable-has-pinned-right [role="cell"]:last-child,
+.omnigrid-scrollable-has-pinned-right [role="columnheader"]:last-child {
+    border-right-color: transparent;
+}
+
 .omnigrid-pinned-right [role="cell"]:first-child,
 .omnigrid-pinned-right [role="columnheader"]:first-child {
     border-left: 1px solid var(--omnigrid-grid-border);
@@ -446,8 +472,8 @@
     color: var(--omnigrid-cell-color);
     font: inherit;
     line-height: 1;
-    padding: calc(4px * var(--omnigrid-scale, 1)) calc(24px * var(--omnigrid-scale, 1))
-        calc(4px * var(--omnigrid-scale, 1)) calc(6px * var(--omnigrid-scale, 1));
+    padding: calc(4px * var(--omnigrid-scale, 1)) calc(24px * var(--omnigrid-scale, 1)) calc(4px * var(--omnigrid-scale, 1))
+        calc(6px * var(--omnigrid-scale, 1));
     min-height: calc(28px * var(--omnigrid-scale, 1));
     cursor: pointer;
     appearance: none;
@@ -567,8 +593,8 @@
     line-height: 1;
     min-width: calc(10px * var(--omnigrid-scale, 1));
     position: absolute;
-    right: -2px;
-    top: -5px;
+    right: calc(-2px * var(--omnigrid-scale, 1));
+    top: calc(-5px * var(--omnigrid-scale, 1));
     z-index: 1;
 }
 
@@ -640,10 +666,7 @@
 
 .omnigrid-overlay {
     align-items: center;
-    background: var(
-        --omnigrid-overlay-background,
-        color-mix(in srgb, var(--omnigrid-grid-background) 72%, transparent)
-    );
+    background: var(--omnigrid-overlay-background, color-mix(in srgb, var(--omnigrid-grid-background) 72%, transparent));
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -796,8 +819,8 @@
     font: inherit;
     font-size: calc(1em * var(--omnigrid-scale, 1));
     line-height: 1;
-    padding: calc(4px * var(--omnigrid-scale, 1)) calc(28px * var(--omnigrid-scale, 1))
-        calc(4px * var(--omnigrid-scale, 1)) calc(6px * var(--omnigrid-scale, 1));
+    padding: calc(4px * var(--omnigrid-scale, 1)) calc(28px * var(--omnigrid-scale, 1)) calc(4px * var(--omnigrid-scale, 1))
+        calc(6px * var(--omnigrid-scale, 1));
     min-height: calc(28px * var(--omnigrid-scale, 1));
     width: 100%;
 }
@@ -896,7 +919,7 @@
     color: inherit;
     font-size: calc(10px * var(--omnigrid-scale, 1));
     line-height: 1;
-    margin-left: 6px;
+    margin-left: calc(6px * var(--omnigrid-scale, 1));
 }
 
 .omnigrid-select-button[aria-expanded="true"] .omnigrid-select-arrow {
@@ -997,8 +1020,8 @@
 
 .omnigrid-control-checkbox {
     flex: 0 0 auto;
-    width: var(--omnigrid-control-size, calc(16px * var(--omnigrid-scale, 1)));
-    height: var(--omnigrid-control-size, calc(16px * var(--omnigrid-scale, 1)));
+    width: calc(var(--omnigrid-control-size, 16px) * var(--omnigrid-scale, 1));
+    height: calc(var(--omnigrid-control-size, 16px) * var(--omnigrid-scale, 1));
     margin: 0;
 }
 

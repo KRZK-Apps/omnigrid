@@ -1,5 +1,6 @@
 import type {
     CellRenderParams,
+    CheckboxControl,
     ColumnDef,
     ColumnGroupDef,
     ColumnLeafDef,
@@ -21,7 +22,15 @@ import type { Snippet } from "svelte";
  *
  * @api
  */
-export type SvelteRenderable<TParams> = string | number | boolean | null | undefined | Node | Snippet<[TParams]>;
+export type SvelteRenderable<TParams> =
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Node
+    | CheckboxControl
+    | Snippet<[TParams]>;
 
 /**
  * Svelte-native renderer for a grouped row's group cell.

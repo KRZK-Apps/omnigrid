@@ -6,39 +6,17 @@ import type {
     SlotNodeEvent,
     SlotRenderContext,
     UIControlDescriptor,
+    UISelectOption,
 } from "@omnigrid/core";
 import type { Snippet } from "svelte";
-import type {
-    SvelteControlRendererParams,
-    SvelteControlRenderers,
-    SvelteSlotComponentRegistry,
-} from "./types.js";
+import type { SvelteControlRendererParams, SvelteControlRenderers, SvelteSlotComponentRegistry } from "./types.js";
 
-type MountControlSnippet = (
-    target: HTMLElement,
-    snippet: Snippet<[SvelteControlRendererParams]>,
-    params: SvelteControlRendererParams,
-) => void;
+type MountControlSnippet = (target: HTMLElement, snippet: Snippet<[SvelteControlRendererParams]>, params: SvelteControlRendererParams) => void;
 type RegisterControlCleanup = (cleanup: () => void) => void;
 
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
 
-const VOID_TAGS: ReadonlySet<string> = new Set([
-    "area",
-    "base",
-    "br",
-    "col",
-    "embed",
-    "hr",
-    "img",
-    "input",
-    "link",
-    "meta",
-    "param",
-    "source",
-    "track",
-    "wbr",
-]);
+const VOID_TAGS: ReadonlySet<string> = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 
 const SLOT_NODE_EVENTS: Readonly<Record<string, string>> = {
     click: "click",
@@ -72,20 +50,7 @@ function isCheckboxControl(value: unknown): value is CheckboxControl {
 
 function isUIControlDescriptor(value: unknown): value is UIControlDescriptor {
     if (!isRecord(value) || typeof value.type !== "string" || typeof value.id !== "string") return false;
-    return [
-        "text",
-        "number",
-        "date",
-        "select",
-        "checkbox",
-        "radio",
-        "button",
-        "label",
-        "icon",
-        "separator",
-        "group",
-        "multi-select",
-    ].includes(value.type);
+    return ["text", "number", "date", "select", "checkbox", "radio", "button", "label", "icon", "separator", "group", "multi-select"].includes(value.type);
 }
 
 function iconNode<T>(grid: GridApi<T>, name: string): Element | null {
@@ -105,9 +70,7 @@ function createNode<T>(
     registerControlCleanup?: RegisterControlCleanup,
 ): Element {
     const elementNamespace: string | undefined = namespaceURI ?? (node.tag === "svg" ? SVG_NAMESPACE : undefined);
-    const element: Element = elementNamespace
-        ? document.createElementNS(elementNamespace, node.tag)
-        : document.createElement(node.tag);
+    const element: Element = elementNamespace ? document.createElementNS(elementNamespace, node.tag) : document.createElement(node.tag);
     for (const [name, value] of Object.entries(node.attrs ?? {})) {
         if (value === undefined || value === false) continue;
         if (value === true) {
@@ -215,10 +178,8 @@ function createDatePickerControl<T>(
 
     let calendarPanel: HTMLDivElement | null = null;
     let viewDate: Date = parseDate(descriptor.value) ?? new Date();
-    const months: readonly string[] =
-        descriptor.locale?.months?.length === 12 ? descriptor.locale.months : DEFAULT_DATE_MONTHS;
-    const weekdays: readonly string[] =
-        descriptor.locale?.weekdaysShort?.length === 7 ? descriptor.locale.weekdaysShort : DEFAULT_DATE_WEEKDAYS;
+    const months: readonly string[] = descriptor.locale?.months?.length === 12 ? descriptor.locale.months : DEFAULT_DATE_MONTHS;
+    const weekdays: readonly string[] = descriptor.locale?.weekdaysShort?.length === 7 ? descriptor.locale.weekdaysShort : DEFAULT_DATE_WEEKDAYS;
     let handleOutsidePointerDown: (event: PointerEvent) => void = (): void => {};
 
     const closeCalendar: () => void = (): void => {
@@ -233,12 +194,7 @@ function createDatePickerControl<T>(
 
     handleOutsidePointerDown = (event: PointerEvent): void => {
         const target: EventTarget | null = event.target;
-        if (
-            target instanceof Node &&
-            !wrapper.contains(target) &&
-            calendarPanel &&
-            !calendarPanel.contains(target)
-        ) {
+        if (target instanceof Node && !wrapper.contains(target) && calendarPanel && !calendarPanel.contains(target)) {
             closeCalendar();
         }
     };
@@ -264,7 +220,8 @@ function createDatePickerControl<T>(
         const previousButton: HTMLButtonElement = document.createElement("button");
         previousButton.type = "button";
         previousButton.setAttribute("aria-label", "Previous month");
-        previousButton.style.cssText = "border: none; background: transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;";
+        previousButton.style.cssText =
+            "border: none; background: transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;";
         const previousIcon: Element | null = iconNode(grid, "chevron-left");
         if (previousIcon) previousButton.appendChild(previousIcon);
         else previousButton.textContent = "‹";
@@ -321,8 +278,7 @@ function createDatePickerControl<T>(
             const selected: boolean = selectedDate !== null && key === formatDate(selectedDate);
             const isToday: boolean = key === todayKey;
             const isOutOfRange: boolean =
-                (descriptor.minDate !== undefined && key < descriptor.minDate) ||
-                (descriptor.maxDate !== undefined && key > descriptor.maxDate);
+                (descriptor.minDate !== undefined && key < descriptor.minDate) || (descriptor.maxDate !== undefined && key > descriptor.maxDate);
             const dayButton: HTMLButtonElement = document.createElement("button");
             dayButton.type = "button";
             dayButton.disabled = (descriptor.disabled ?? false) || isOutOfRange;
@@ -338,11 +294,7 @@ function createDatePickerControl<T>(
             dayButton.style.width = daySize;
             dayButton.style.height = daySize;
             dayButton.style.border = isToday ? "1px solid var(--omnigrid-accent)" : "none";
-            dayButton.style.background = selected
-                ? "var(--omnigrid-accent)"
-                : isToday
-                  ? "var(--omnigrid-cell-hover-background)"
-                  : "transparent";
+            dayButton.style.background = selected ? "var(--omnigrid-accent)" : isToday ? "var(--omnigrid-cell-hover-background)" : "transparent";
             dayButton.style.borderRadius = `calc(4px * ${scaleValue})`;
             dayButton.style.cursor = dayButton.disabled ? "not-allowed" : "pointer";
             if (dayButton.disabled) dayButton.style.opacity = "0.45";
@@ -522,9 +474,7 @@ function createInputControl(descriptor: Extract<UIControlDescriptor, { type: "te
     return wrapper;
 }
 
-function createCheckbox(
-    descriptor: CheckboxControl | Extract<UIControlDescriptor, { type: "checkbox" }>,
-): HTMLInputElement | HTMLLabelElement {
+function createCheckbox(descriptor: CheckboxControl | Extract<UIControlDescriptor, { type: "checkbox" }>): HTMLInputElement | HTMLLabelElement {
     const input: HTMLInputElement = document.createElement("input");
     input.type = "checkbox";
     input.checked = descriptor.checked;
@@ -533,7 +483,7 @@ function createCheckbox(
     const id: string | undefined = "id" in descriptor ? descriptor.id : undefined;
     input.setAttribute("aria-label", descriptor.ariaLabel ?? label ?? id ?? "Select row");
     if ("id" in descriptor) input.id = descriptor.id;
-    setControlClasses(input, descriptor);
+    setControlClasses(input, { id, className: "className" in descriptor ? descriptor.className : undefined });
 
     if ("indeterminate" in descriptor) {
         input.indeterminate = descriptor.indeterminate;
@@ -561,24 +511,194 @@ function createCheckbox(
     return wrapper;
 }
 
-function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" }>): HTMLSelectElement {
-    const select: HTMLSelectElement = document.createElement("select");
-    select.id = descriptor.id;
-    select.className = "omnigrid-select";
-    select.value = descriptor.value;
-    select.disabled = descriptor.disabled ?? false;
-    select.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.id);
-    setControlClasses(select, descriptor);
-    for (const option of descriptor.options) {
-        const element: HTMLOptionElement = document.createElement("option");
-        element.value = option.value;
-        element.textContent = option.label;
-        element.disabled = option.disabled ?? false;
-        select.appendChild(element);
+export function materializeCheckboxControl(content: unknown): Node | null {
+    return isCheckboxControl(content) ? createCheckbox(content) : null;
+}
+
+function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" }>, registerControlCleanup?: RegisterControlCleanup): HTMLDivElement {
+    const wrapper: HTMLDivElement = document.createElement("div");
+    wrapper.className = "omnigrid-select-wrapper";
+    const button: HTMLButtonElement = document.createElement("button");
+    button.id = descriptor.id;
+    button.type = "button";
+    button.className = "omnigrid-select-button";
+    button.disabled = descriptor.disabled ?? false;
+    if (button.disabled) button.classList.add("omnigrid-select-button-disabled");
+    button.setAttribute("aria-haspopup", "listbox");
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", `${descriptor.id}-listbox`);
+    button.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.id);
+    button.dataset.omnigridFilterTrigger = "";
+    setControlClasses(button, descriptor);
+
+    const value: HTMLSpanElement = document.createElement("span");
+    value.className = "omnigrid-select-value";
+    const selectedIndex: number = descriptor.options.findIndex((option) => option.value === descriptor.value);
+    value.textContent = descriptor.options[selectedIndex]?.label ?? descriptor.options[0]?.label ?? descriptor.value;
+    const arrow: HTMLSpanElement = document.createElement("span");
+    arrow.className = "omnigrid-select-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "▼";
+    button.append(value, arrow);
+    wrapper.appendChild(button);
+
+    let listbox: HTMLDivElement | null = null;
+    let optionElements: HTMLDivElement[] = [];
+    let focusedIndex: number | null = null;
+
+    function updatePosition(): void {
+        if (!listbox) return;
+        const anchor: DOMRect = button.getBoundingClientRect();
+        listbox.style.left = `${anchor.left}px`;
+        listbox.style.top = `${anchor.bottom}px`;
+        listbox.style.minWidth = `${anchor.width}px`;
     }
-    select.value = descriptor.value;
-    select.addEventListener("change", () => descriptor.onChange(select.value));
-    return select;
+
+    function closeListbox(restoreFocus: boolean): void {
+        const currentListbox: HTMLDivElement | null = listbox;
+        if (currentListbox) {
+            currentListbox.remove();
+            listbox = null;
+            optionElements = [];
+            focusedIndex = null;
+            document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+            document.removeEventListener("scroll", updatePosition, true);
+            window.removeEventListener("resize", updatePosition);
+        }
+        button.setAttribute("aria-expanded", "false");
+        if (restoreFocus && button.isConnected) button.focus({ preventScroll: true });
+    }
+
+    function updateFocusedOption(focus: boolean): void {
+        optionElements.forEach((option, index) => {
+            const isFocused: boolean = index === focusedIndex;
+            option.classList.toggle("omnigrid-select-option-focused", isFocused);
+            option.tabIndex = isFocused ? 0 : -1;
+            if (isFocused && focus) option.focus({ preventScroll: true });
+        });
+    }
+
+    function moveFocus(delta: number): void {
+        const start: number = focusedIndex ?? (delta > 0 ? -1 : descriptor.options.length);
+        for (let index: number = start + delta; index >= 0 && index < descriptor.options.length; index += delta) {
+            if (descriptor.options[index]?.disabled) continue;
+            focusedIndex = index;
+            updateFocusedOption(true);
+            return;
+        }
+    }
+
+    function selectOption(index: number): void {
+        const option: UISelectOption | undefined = descriptor.options[index];
+        if (!option || option.disabled) return;
+        closeListbox(true);
+        descriptor.onChange(option.value);
+    }
+
+    function handleListboxKeyDown(event: KeyboardEvent): void {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            moveFocus(event.key === "ArrowDown" ? 1 : -1);
+        } else if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            const delta: number = event.key === "Home" ? 1 : -1;
+            const start: number = event.key === "Home" ? -1 : descriptor.options.length;
+            focusedIndex = null;
+            for (let index: number = start + delta; index >= 0 && index < descriptor.options.length; index += delta) {
+                if (!descriptor.options[index]?.disabled) {
+                    focusedIndex = index;
+                    updateFocusedOption(true);
+                    break;
+                }
+            }
+        } else if ((event.key === "Enter" || event.key === " ") && focusedIndex !== null) {
+            event.preventDefault();
+            selectOption(focusedIndex);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            closeListbox(true);
+        }
+        event.stopPropagation();
+    }
+
+    function handleOutsidePointerDown(event: PointerEvent): void {
+        const target: EventTarget | null = event.target;
+        if (target instanceof Node && (wrapper.contains(target) || listbox?.contains(target))) return;
+        closeListbox(false);
+    }
+
+    function openListbox(): void {
+        if (listbox || button.disabled) return;
+        const popup: HTMLDivElement = document.createElement("div");
+        listbox = popup;
+        popup.id = `${descriptor.id}-listbox`;
+        popup.className = "omnigrid-select-listbox";
+        popup.setAttribute("role", "listbox");
+        popup.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.id);
+        popup.dataset.omnigridFilterTrigger = "";
+        popup.tabIndex = -1;
+        popup.addEventListener("keydown", handleListboxKeyDown);
+
+        const popupLayer: HTMLElement | null = wrapper.closest(".omnigrid-popup")?.parentElement ?? null;
+        if (popupLayer) {
+            const popupLayerZIndex: string = getComputedStyle(popupLayer).zIndex;
+            if (popupLayerZIndex !== "auto") popup.style.zIndex = popupLayerZIndex;
+        }
+
+        const computed: CSSStyleDeclaration = getComputedStyle(wrapper);
+        for (let index: number = 0; index < computed.length; index += 1) {
+            const property: string = computed.item(index);
+            if (property.startsWith("--omnigrid-")) popup.style.setProperty(property, computed.getPropertyValue(property));
+        }
+
+        optionElements = descriptor.options.map((option: UISelectOption, index: number): HTMLDivElement => {
+            const element: HTMLDivElement = document.createElement("div");
+            const isSelected: boolean = option.value === descriptor.value;
+            element.setAttribute("role", "option");
+            element.setAttribute("aria-selected", String(isSelected));
+            if (option.disabled) element.setAttribute("aria-disabled", "true");
+            element.tabIndex = -1;
+            element.className = ["omnigrid-select-option", isSelected ? "omnigrid-select-option-selected" : ""].filter(Boolean).join(" ");
+            element.textContent = option.label;
+            element.addEventListener("click", (event: MouseEvent) => {
+                event.stopPropagation();
+                selectOption(index);
+            });
+            element.addEventListener("focus", () => {
+                focusedIndex = index;
+                updateFocusedOption(false);
+            });
+            popup.appendChild(element);
+            return element;
+        });
+
+        document.body.appendChild(popup);
+        button.setAttribute("aria-expanded", "true");
+        updatePosition();
+        document.addEventListener("pointerdown", handleOutsidePointerDown, true);
+        document.addEventListener("scroll", updatePosition, true);
+        window.addEventListener("resize", updatePosition);
+
+        focusedIndex = selectedIndex < 0 ? descriptor.options.findIndex((option) => !option.disabled) : selectedIndex;
+        updateFocusedOption(true);
+    }
+
+    button.addEventListener("click", (event: MouseEvent) => {
+        event.stopPropagation();
+        if (listbox) closeListbox(false);
+        else openListbox();
+    });
+    button.addEventListener("keydown", (event: KeyboardEvent) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openListbox();
+        } else if (event.key === "Escape") {
+            closeListbox(false);
+        }
+    });
+
+    registerControlCleanup?.(() => closeListbox(false));
+    return wrapper;
 }
 
 function createControl<T>(
@@ -608,16 +728,7 @@ function createControl<T>(
             mountControlSnippet(wrapper, rendered, params);
             return wrapper;
         }
-        return materializeSlotContent(
-            rendered,
-            context,
-            grid,
-            components,
-            controlRenderers,
-            mountControlSnippet,
-            namespaceURI,
-            registerControlCleanup,
-        );
+        return materializeSlotContent(rendered, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
     }
 
     if (descriptor.type === "text" || descriptor.type === "number") {
@@ -625,7 +736,7 @@ function createControl<T>(
     }
     if (descriptor.type === "date") return createDatePickerControl(descriptor, grid, registerControlCleanup);
     if (descriptor.type === "checkbox") return createCheckbox(descriptor);
-    if (descriptor.type === "select") return createSelect(descriptor);
+    if (descriptor.type === "select") return createSelect(descriptor, registerControlCleanup);
 
     if (descriptor.type === "group") {
         const group: HTMLDivElement = document.createElement("div");
@@ -808,9 +919,7 @@ function createControl<T>(
             text.className = "omnigrid-multi-select-label";
             text.textContent = option.label;
             input.addEventListener("change", () => {
-                const selected: Set<string> = new Set(
-                    descriptor.options.filter((item) => item.checked).map((item) => item.value),
-                );
+                const selected: Set<string> = new Set(descriptor.options.filter((item) => item.checked).map((item) => item.value));
                 if (input.checked) selected.add(option.value);
                 else selected.delete(option.value);
                 descriptor.onChange(Array.from(selected));
@@ -858,16 +967,7 @@ export function materializeSlotContent<T>(
     }
     if (isCheckboxControl(content)) return createCheckbox(content);
     if (isSlotNodeContent<T>(content)) {
-        return createNode(
-            content,
-            context,
-            grid,
-            components,
-            controlRenderers,
-            mountControlSnippet,
-            namespaceURI,
-            registerControlCleanup,
-        );
+        return createNode(content, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
     }
     if (isSlotComponentContent(content)) {
         const renderer = components[content.kind];
@@ -875,16 +975,7 @@ export function materializeSlotContent<T>(
         if (typeof value === "function") {
             throw new TypeError("Svelte slot component snippets must be returned by a top-level slot renderer.");
         }
-        return materializeSlotContent(
-            value,
-            context,
-            grid,
-            components,
-            controlRenderers,
-            mountControlSnippet,
-            namespaceURI,
-            registerControlCleanup,
-        );
+        return materializeSlotContent(value, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
     }
     if (isRecord(content) && content.type === "html" && typeof content.html === "string") {
         const container: HTMLDivElement = document.createElement("div");
@@ -892,16 +983,7 @@ export function materializeSlotContent<T>(
         return container;
     }
     if (isUIControlDescriptor(content)) {
-        return createControl(
-            content,
-            context,
-            grid,
-            components,
-            controlRenderers,
-            mountControlSnippet,
-            namespaceURI,
-            registerControlCleanup,
-        );
+        return createControl(content, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
     }
     throw new TypeError("The Svelte adapter received unsupported slot content.");
 }
