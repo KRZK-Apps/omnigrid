@@ -40,6 +40,9 @@
         ],
         data,
         getRowId: (row: Row) => row.id,
+        rowClassRules: {
+            "omnigrid-row-selected": (params) => params.id === 0,
+        },
     }}
     {onGridReady}
 />

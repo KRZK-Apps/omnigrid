@@ -13,6 +13,7 @@
         type ColumnLeafDef,
         type FilterModel,
         type Grid,
+        type GridPlugin,
         type GridState,
         type GroupRowNode,
         type HeaderRenderParams,
@@ -50,7 +51,7 @@
         SvelteSlotComponentParams,
         SvelteSlotComponentRegistry,
     } from "./types.js";
-    import { materializeSlotContent } from "./slotContent.js";
+    import { materializeCheckboxControl, materializeSlotContent } from "./slotContent.js";
     import { useGrid } from "./useGrid.svelte.js";
 
     const COLUMN_DRAG_TYPE: string = "application/x-omnigrid-column";
@@ -71,6 +72,12 @@
         left: number;
         time: number;
         velocity: number;
+    }
+
+    interface TouchScrollStart {
+        clientX: number;
+        clientY: number;
+        scrollTop: number;
     }
 
     interface PooledCell<T> {
@@ -103,20 +110,19 @@
         className?: string;
     }
 
-    let {
-        options,
-        height = 400,
-        className = "",
-        ariaLabel = "Data grid",
-        style = "",
-        onGridReady,
-    }: OmniGridProps<T> = $props();
+    interface ScaleUpdatableSelectionPlugin<T> extends GridPlugin<T> {
+        updateOptions(options: { selectionColumnWidth: number }): void;
+    }
+
+    let { options, height = 400, className = "", ariaLabel = "Data grid", style = "", onGridReady }: OmniGridProps<T> = $props();
 
     // The effect below applies changed prop references to this initial core instance.
     // svelte-ignore state_referenced_locally
     const controller = useGrid(options);
     const grid: Grid<T> = controller.grid;
     let gridState: GridState<T> = $derived(controller.state);
+    let lastRowClassState: GridState<T> | null = null;
+    let lastRowClassOptions: OmniGridProps<T>["options"] | null = null;
 
     let horizontalViewport: HTMLDivElement;
     let verticalViewport: HTMLDivElement;
@@ -125,6 +131,7 @@
     let leftHeaderPane: HTMLDivElement;
     let centralHeaderPane: HTMLDivElement;
     let rightHeaderPane: HTMLDivElement;
+    let headerScrollbarCap: HTMLDivElement;
     let rowContent: HTMLDivElement;
     let viewportContainer: HTMLDivElement;
     let leftRowsPane: HTMLDivElement;
@@ -182,20 +189,20 @@
     let activeOverlayTarget: HTMLDivElement | null = null;
     let activeOverlayState: OverlayState | null = null;
     let activeOverlayGridState: GridState<T> | null = null;
-    let activeOverlayRenderers: SvelteGridOptions<T>["overlayComponents"] = undefined;
+    let activeOverlayRenderers: OmniGridProps<T>["options"]["overlayComponents"] = undefined;
     let tooltipColumns: GridState<T>["columns"] | null = null;
     const columnTooltipOptions: Map<string, CellTooltipOptions> = new Map();
+    let lastCssScale: number | undefined;
+    let lastCssScalePlugins: GridPlugin<T>[] | undefined;
     let filterModelSnapshot: FilterModel = {};
     const FAST_SCROLL_VELOCITY: number = 2;
     const SCROLL_IDLE_WINDOW: number = 150;
 
-    let rootStyle: string = $derived(`height: ${typeof height === "number" ? `${height}px` : height}; ${style}`);
+    let rootStyle: string = $derived(
+        `height: ${typeof height === "number" ? `${height}px` : height}; ${style} ${options.scale !== undefined ? `--omnigrid-scale: ${options.scale};` : ""}`,
+    );
 
-    function mountSnippet<TParams>(
-        target: HTMLElement,
-        snippet: Snippet<[TParams]>,
-        params: TParams,
-    ): MountedSnippet<TParams> {
+    function mountSnippet<TParams>(target: HTMLElement, snippet: Snippet<[TParams]>, params: TParams): MountedSnippet<TParams> {
         let currentSnippet: Snippet<[TParams]> = snippet;
         let currentParams: TParams = params;
         const props: {
@@ -207,8 +214,7 @@
             getSnippet: () => currentSnippet,
             getParams: () => currentParams,
         });
-        const component: Component<SnippetRendererProps<TParams>> =
-            SnippetRenderer as Component<SnippetRendererProps<TParams>>;
+        const component: Component<SnippetRendererProps<TParams>> = SnippetRenderer as Component<SnippetRendererProps<TParams>>;
         const instance: ReturnType<typeof mount> = mount(component, { target, props });
         let disposed: boolean = false;
 
@@ -248,8 +254,91 @@
         };
     }
 
+    function updateRowHoverClasses(rowIndex: number, hovered: boolean): void {
+        if (!rootElement) return;
+        for (const element of rootElement.querySelectorAll<HTMLElement>(`[data-row-index="${rowIndex}"]`)) {
+            element.classList.toggle("omnigrid-row-hover", hovered);
+        }
+    }
+
+    function setRowHover(row: PooledRow<unknown>, hovered: boolean, relatedTarget?: EventTarget | null): void {
+        const rowIndex: number = row.index;
+        const rowElements: HTMLElement[] = rootElement ? Array.from(rootElement.querySelectorAll<HTMLElement>(`[data-row-index="${rowIndex}"]`)) : [];
+        if (
+            !hovered &&
+            relatedTarget instanceof Node &&
+            rowElements.some((element: HTMLElement) => element === relatedTarget || element.contains(relatedTarget))
+        ) {
+            return;
+        }
+
+        updateRowHoverClasses(rowIndex, hovered);
+        grid.rowHover({ ...rowParams(row), hovered });
+    }
+
+    function updateRowClasses(element: HTMLElement, row: PooledRow<unknown>): void {
+        const hovered: boolean = element.matches(":hover") || element.classList.contains("omnigrid-row-hover");
+        element.className = isGroupRow(row.data) ? "omnigrid-row omnigrid-row-group" : "omnigrid-row";
+        const params: RowRenderParams<T> = rowParams(row);
+        const rowClass: string | undefined = typeof options.rowClass === "function" ? options.rowClass(params) : options.rowClass;
+        const dynamicRowClass: string | undefined = options.getRowClass?.(params);
+        const ruleClasses: string[] = Object.entries(options.rowClassRules ?? {})
+            .filter(([, predicate]) => predicate(params))
+            .map(([className]) => className);
+        const pluginClasses: string[] = (options.plugins ?? [])
+            .map((plugin) => plugin.getRowClass?.(params))
+            .filter((className): className is string => Boolean(className));
+        for (const className of [rowClass, ...ruleClasses, dynamicRowClass, ...pluginClasses]) {
+            if (className) element.classList.add(...className.split(/\s+/).filter(Boolean));
+        }
+        if (hovered) {
+            element.classList.add("omnigrid-row-hover");
+            updateRowHoverClasses(row.index, true);
+        }
+    }
+
+    function isScaleUpdatableSelectionPlugin(plugin: GridPlugin<T>): plugin is ScaleUpdatableSelectionPlugin<T> {
+        return plugin.name === "@omnigrid/selection-plugin" && "updateOptions" in plugin && typeof plugin.updateOptions === "function";
+    }
+
+    function updateSelectionPluginScale(scale: number): void {
+        const selectionColumnWidth: number = Math.round(40 * scale);
+        for (const plugin of options.plugins ?? []) {
+            if (isScaleUpdatableSelectionPlugin(plugin)) plugin.updateOptions({ selectionColumnWidth });
+        }
+    }
+
+    function synchronizeCssScale(): void {
+        if (!rootElement || options.scale !== undefined) return;
+
+        const scaleValue: string =
+            getComputedStyle(rootElement).getPropertyValue("--omnigrid-scale").trim() || rootElement.style.getPropertyValue("--omnigrid-scale").trim();
+        if (!scaleValue) {
+            if (lastCssScale === undefined) return;
+            if (grid.getState().scale !== 1) grid.setMetrics({ scale: 1 });
+            updateSelectionPluginScale(1);
+            lastCssScale = undefined;
+            lastCssScalePlugins = options.plugins;
+            return;
+        }
+
+        const scale: number = Number.parseFloat(scaleValue);
+        if (!Number.isFinite(scale) || scale <= 0) return;
+
+        if (grid.getState().scale !== scale) grid.setMetrics({ scale });
+        if (lastCssScale !== scale || lastCssScalePlugins !== options.plugins) {
+            updateSelectionPluginScale(scale);
+            lastCssScale = scale;
+            lastCssScalePlugins = options.plugins;
+        }
+    }
+
     function isRecord(value: unknown): value is Record<string, unknown> {
         return typeof value === "object" && value !== null;
+    }
+
+    function isSlotNode<TValue>(value: unknown): value is SlotNodeContent<TValue> {
+        return isRecord(value) && value.type === "node" && typeof value.tag === "string";
     }
 
     function getColumnTooltipOptions(columnId: string): CellTooltipOptions | undefined {
@@ -259,10 +348,7 @@
             columnTooltipOptions.clear();
             for (const column of flattenColumns(columns)) {
                 const tooltipColumn: SvelteColumnLeafDef<T> = column as SvelteColumnLeafDef<T>;
-                if (
-                    tooltipColumn.cellTooltipRenderer !== undefined ||
-                    tooltipColumn.cellTooltipClassName !== undefined
-                ) {
+                if (tooltipColumn.cellTooltipRenderer !== undefined || tooltipColumn.cellTooltipClassName !== undefined) {
                     columnTooltipOptions.set(column.id, {
                         renderer: tooltipColumn.cellTooltipRenderer,
                         className: tooltipColumn.cellTooltipClassName,
@@ -335,10 +421,13 @@
             element.appendChild(content);
             return;
         }
+        const checkboxControl: Node | null = materializeCheckboxControl(content);
+        if (checkboxControl) {
+            element.appendChild(checkboxControl);
+            return;
+        }
 
-        throw new TypeError(
-            "The Svelte adapter supports scalar cell content, DOM Nodes, and Svelte snippet renderers.",
-        );
+        throw new TypeError("The Svelte adapter supports scalar cell content, DOM Nodes, checkbox controls, and Svelte snippet renderers.");
     }
 
     function renderIcon(icon: SlotNodeContent<T>): Element {
@@ -350,8 +439,8 @@
             if (value !== undefined) element.setAttribute(name, String(value));
         }
         for (const child of icon.children ?? []) {
-            if (isRecord(child) && child.type === "node" && typeof child.tag === "string") {
-                element.appendChild(renderIcon(child as SlotNodeContent<T>));
+            if (isSlotNode<T>(child)) {
+                element.appendChild(renderIcon(child));
             } else if (typeof child === "string" || typeof child === "number") {
                 element.appendChild(document.createTextNode(String(child)));
             } else if (typeof Node !== "undefined" && child instanceof Node) {
@@ -361,17 +450,11 @@
         return element;
     }
 
-    function getGroupColumnRole(
-        column: ColumnLeafDef<T>,
-        groupBy: string[],
-        mode: "single" | "perLevel",
-    ): { isGroupColumn: boolean; level: number | null } {
+    function getGroupColumnRole(column: ColumnLeafDef<T>, groupBy: string[], mode: "single" | "perLevel"): { isGroupColumn: boolean; level: number | null } {
         const matches = (field: string): boolean => column.id === field || column.field === field;
         if (groupBy.length === 0) return { isGroupColumn: false, level: null };
         if (mode === "single") {
-            return matches(groupBy[0] ?? "")
-                ? { isGroupColumn: true, level: null }
-                : { isGroupColumn: false, level: null };
+            return matches(groupBy[0] ?? "") ? { isGroupColumn: true, level: null } : { isGroupColumn: false, level: null };
         }
         for (let level: number = 0; level < groupBy.length; level += 1) {
             if (matches(groupBy[level] ?? "")) return { isGroupColumn: true, level };
@@ -438,15 +521,10 @@
 
     function callOverlayRenderer(renderer: SvelteOverlayRenderer<T>, params: OverlayComponentProps<T>): unknown {
         if (renderer.length >= 2) {
-            const legacyRenderer: (payload: unknown, state: GridState<T>) => unknown = renderer as (
-                payload: unknown,
-                state: GridState<T>,
-            ) => unknown;
+            const legacyRenderer: (payload: unknown, state: GridState<T>) => unknown = renderer as (payload: unknown, state: GridState<T>) => unknown;
             return legacyRenderer(params.payload, params.state);
         }
-        const propsRenderer: (params: OverlayComponentProps<T>) => unknown = renderer as (
-            params: OverlayComponentProps<T>,
-        ) => unknown;
+        const propsRenderer: (params: OverlayComponentProps<T>) => unknown = renderer as (params: OverlayComponentProps<T>) => unknown;
         return propsRenderer(params);
     }
 
@@ -638,11 +716,7 @@
         slotControlDisposers.add(dispose);
     }
 
-    function mountHeaderExtensionSnippet<TParams>(
-        target: HTMLElement,
-        snippet: Snippet<[TParams]>,
-        params: TParams,
-    ): void {
+    function mountHeaderExtensionSnippet<TParams>(target: HTMLElement, snippet: Snippet<[TParams]>, params: TParams): void {
         const mountedSnippet: MountedSnippet<TParams> = mountSnippet(target, snippet, params);
         headerExtensionSnippetDisposers.add(() => mountedSnippet.dispose());
     }
@@ -689,12 +763,7 @@
         return node !== null;
     }
 
-    function syncSlot(
-        slot: Exclude<SlotName, "down">,
-        target: HTMLDivElement,
-        headerHeight: number,
-        scrollbarWidth: number,
-    ): void {
+    function syncSlot(slot: Exclude<SlotName, "down">, target: HTMLDivElement, headerHeight: number, scrollbarWidth: number): void {
         const mounts: SlotMount<T>[] = grid.getSlotMounts(slot);
         target.replaceChildren();
         target.className = `omnigrid-slot omnigrid-slot-${slot}`;
@@ -731,24 +800,18 @@
     function syncSlots(): void {
         if (!mounted || !topSlot || !bottomSlot || !leftSlot || !rightSlot || !bodyTopSlot || !bodyBottomSlot) return;
         const active: Element | null = document.activeElement;
-        const activeControlId: string | undefined =
-            active instanceof HTMLElement ? active.dataset.omnigridControlId : undefined;
+        const activeControlId: string | undefined = active instanceof HTMLElement ? active.dataset.omnigridControlId : undefined;
         const selectionStart: number | null =
-            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
-                ? active.selectionStart
-                : null;
+            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search") ? active.selectionStart : null;
         const selectionEnd: number | null =
-            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
-                ? active.selectionEnd
-                : null;
+            active instanceof HTMLInputElement && (active.type === "text" || active.type === "search") ? active.selectionEnd : null;
         for (const dispose of slotSnippetDisposers) dispose();
         slotSnippetDisposers.clear();
         for (const dispose of slotControlDisposers) dispose();
         slotControlDisposers.clear();
 
         const overlay: OverlayState = grid.getState().overlay;
-        const scrollbarWidth: number =
-            overlay.type !== null ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
+        const scrollbarWidth: number = overlay.type !== null ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
         const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
         const targets: Array<{ slot: Exclude<SlotName, "down">; element: HTMLDivElement }> = [
             { slot: "top", element: topSlot },
@@ -761,12 +824,8 @@
         for (const entry of targets) syncSlot(entry.slot, entry.element, headerHeight, scrollbarWidth);
 
         if (activeControlId) {
-            const controls: HTMLElement[] = targets.flatMap((entry) =>
-                Array.from(entry.element.querySelectorAll<HTMLElement>("[data-omnigrid-control-id]")),
-            );
-            const restored: HTMLElement | undefined = controls.find(
-                (element) => element.dataset.omnigridControlId === activeControlId,
-            );
+            const controls: HTMLElement[] = targets.flatMap((entry) => Array.from(entry.element.querySelectorAll<HTMLElement>("[data-omnigrid-control-id]")));
+            const restored: HTMLElement | undefined = controls.find((element) => element.dataset.omnigridControlId === activeControlId);
             if (restored) {
                 restored.focus({ preventScroll: true });
                 if (
@@ -781,10 +840,7 @@
         }
     }
 
-    function resolveCellContent(
-        row: PooledRow<unknown>,
-        column: ColumnLeafDef<T>,
-    ): ResolvedCellContent<T> {
+    function resolveCellContent(row: PooledRow<unknown>, column: ColumnLeafDef<T>): ResolvedCellContent<T> {
         if (isGroupRow(row.data)) {
             const groupBy: string[] = grid.getState().groupBy ?? [];
             const mode: "single" | "perLevel" = grid.getState().groupColumnMode ?? "single";
@@ -812,20 +868,14 @@
         const mode: "single" | "perLevel" = grid.getState().groupColumnMode ?? "single";
         const collapsedGroup: unknown = isRecord(row.data) ? row.data.collapsedGroup : undefined;
         const collapsedGroupRecord: Record<string, unknown> | undefined = isRecord(collapsedGroup) ? collapsedGroup : undefined;
-        const collapsedLevel: number | undefined =
-            typeof collapsedGroupRecord?.level === "number" ? collapsedGroupRecord.level : undefined;
-        const rowLevel: number | undefined =
-            isRecord(row.data) && typeof row.data.level === "number" ? row.data.level : undefined;
-        const collapsedField: string | undefined =
-            typeof collapsedGroupRecord?.field === "string" ? collapsedGroupRecord.field : undefined;
-        const collapsedKey: string | undefined =
-            typeof collapsedGroupRecord?.key === "string" ? collapsedGroupRecord.key : undefined;
+        const collapsedLevel: number | undefined = typeof collapsedGroupRecord?.level === "number" ? collapsedGroupRecord.level : undefined;
+        const rowLevel: number | undefined = isRecord(row.data) && typeof row.data.level === "number" ? row.data.level : undefined;
+        const collapsedField: string | undefined = typeof collapsedGroupRecord?.field === "string" ? collapsedGroupRecord.field : undefined;
+        const collapsedKey: string | undefined = typeof collapsedGroupRecord?.key === "string" ? collapsedGroupRecord.key : undefined;
         const isCollapsedGroupValue: boolean =
             collapsedField !== undefined &&
             collapsedKey !== undefined &&
-            (mode === "single"
-                ? getGroupColumnRole(column, groupBy, mode).isGroupColumn
-                : column.id === collapsedField || column.field === collapsedField);
+            (mode === "single" ? getGroupColumnRole(column, groupBy, mode).isGroupColumn : column.id === collapsedField || column.field === collapsedField);
         const value: unknown = isCollapsedGroupValue ? collapsedKey : getCellValue(data, column);
         if (!isCollapsedGroupValue && groupBy.length > 0) {
             const role = getGroupColumnRole(column, groupBy, mode);
@@ -857,11 +907,13 @@
 
     function applyCellWrapStyles(cell: HTMLDivElement, content: HTMLDivElement, column: ColumnLeafDef<T>): void {
         const flushLayout: boolean = column.cellLayout === "flush";
-        cell.style.padding = flushLayout ? "0" : "";
+        if (flushLayout) cell.style.padding = "0";
+        content.style.alignItems = flushLayout ? "center" : "";
         content.style.minWidth = "0";
         content.style.maxWidth = "100%";
         content.style.width = flushLayout ? "100%" : "";
         content.style.textAlign = flushLayout ? (column.align ?? "left") : "";
+        content.style.justifyContent = flushLayout ? (column.align === "center" ? "center" : column.align === "right" ? "flex-end" : "flex-start") : "";
         content.style.overflow = "hidden";
 
         if (column.wrapText) {
@@ -871,7 +923,7 @@
             cell.style.wordBreak = "break-word";
             cell.style.overflow = "visible";
             cell.style.textOverflow = "clip";
-            cell.style.paddingBlock = flushLayout ? "0" : "4px";
+            cell.style.paddingBlock = flushLayout ? "0" : "calc(4px * var(--omnigrid-scale, 1))";
             cell.style.alignItems = "flex-start";
             content.style.alignSelf = "";
             content.style.flex = "";
@@ -889,6 +941,7 @@
                 content.style.removeProperty("-webkit-box-orient");
                 content.style.removeProperty("-webkit-line-clamp");
             }
+
             return;
         }
 
@@ -910,6 +963,36 @@
         if (!flushLayout) content.style.display = "";
         content.style.removeProperty("-webkit-box-orient");
         content.style.removeProperty("-webkit-line-clamp");
+    }
+
+    function renderPooledCellContent(pooledCell: PooledCell<T>, row: PooledRow<unknown>, column: ColumnLeafDef<T>): void {
+        const resolvedContent: ResolvedCellContent<T> = resolveCellContent(row, column);
+        pooledCell.content.style.paddingLeft = `${resolvedContent.paddingLeft ?? 0}px`;
+        if (isSnippet<CellRenderParams<T>>(resolvedContent.content) && resolvedContent.params) {
+            pooledCell.groupSnippet?.dispose();
+            pooledCell.groupSnippet = null;
+            if (pooledCell.snippet) {
+                pooledCell.snippet.update(resolvedContent.content, resolvedContent.params);
+            } else {
+                pooledCell.content.replaceChildren();
+                pooledCell.snippet = mountSnippet(pooledCell.content, resolvedContent.content, resolvedContent.params);
+            }
+        } else if (isSnippet<GroupRowRenderParams<T>>(resolvedContent.content) && resolvedContent.groupParams) {
+            pooledCell.snippet?.dispose();
+            pooledCell.snippet = null;
+            if (pooledCell.groupSnippet) {
+                pooledCell.groupSnippet.update(resolvedContent.content, resolvedContent.groupParams);
+            } else {
+                pooledCell.content.replaceChildren();
+                pooledCell.groupSnippet = mountSnippet(pooledCell.content, resolvedContent.content, resolvedContent.groupParams);
+            }
+        } else {
+            pooledCell.snippet?.dispose();
+            pooledCell.snippet = null;
+            pooledCell.groupSnippet?.dispose();
+            pooledCell.groupSnippet = null;
+            setContent(pooledCell.content, resolvedContent.content);
+        }
     }
 
     function isScrollActive(): boolean {
@@ -1042,11 +1125,11 @@
                     });
                     host.addEventListener("mouseenter", () => {
                         const row: PooledRow<unknown> | undefined = boundRows.get(host);
-                        if (row) grid.rowHover({ ...rowParams(row), hovered: true });
+                        if (row) setRowHover(row, true);
                     });
-                    host.addEventListener("mouseleave", () => {
+                    host.addEventListener("mouseleave", (event: MouseEvent) => {
                         const row: PooledRow<unknown> | undefined = boundRows.get(host);
-                        if (row) grid.rowHover({ ...rowParams(row), hovered: false });
+                        if (row) setRowHover(row, false, event.relatedTarget);
                     });
                     host.addEventListener("mousedown", (event: MouseEvent) => {
                         if (event.shiftKey) event.preventDefault();
@@ -1063,13 +1146,8 @@
                     const element: HTMLDivElement = host as HTMLDivElement;
                     boundRows.set(host, row);
                     element.dataset.rowIndex = String(row.index);
-                    element.className = "omnigrid-row";
-
+                    updateRowClasses(element, row);
                     const params: RowRenderParams<T> = rowParams(row);
-                    const rowClass: string | undefined =
-                        options.getRowClass?.(params) ??
-                        (typeof options.rowClass === "function" ? options.rowClass(params) : options.rowClass);
-                    if (rowClass) element.classList.add(...rowClass.split(/\s+/).filter(Boolean));
                     for (const property of appliedRowStyleKeys.get(host) ?? []) element.style.removeProperty(property);
                     const rowStyle: RowStyle | undefined = {
                         ...options.rowStyle,
@@ -1109,45 +1187,16 @@
                         cell.style.position = "absolute";
                         cell.style.top = "0";
                         cell.style.width = `${layout.width}px`;
+                        cell.style.justifyContent =
+                            layout.column.align === "center"
+                                ? "center"
+                                : layout.column.align === "right"
+                                  ? "flex-end"
+                                  : layout.column.align === "left"
+                                    ? "flex-start"
+                                    : "";
 
-                        const resolvedContent: ResolvedCellContent<T> = resolveCellContent(row, layout.column);
-                        pooledCell.content.style.paddingLeft = `${resolvedContent.paddingLeft ?? 0}px`;
-                        if (isSnippet<CellRenderParams<T>>(resolvedContent.content) && resolvedContent.params) {
-                            pooledCell.groupSnippet?.dispose();
-                            pooledCell.groupSnippet = null;
-                            if (pooledCell.snippet) {
-                                pooledCell.snippet.update(resolvedContent.content, resolvedContent.params);
-                            } else {
-                                pooledCell.content.replaceChildren();
-                                pooledCell.snippet = mountSnippet(
-                                    pooledCell.content,
-                                    resolvedContent.content,
-                                    resolvedContent.params,
-                                );
-                            }
-                        } else if (
-                            isSnippet<GroupRowRenderParams<T>>(resolvedContent.content) &&
-                            resolvedContent.groupParams
-                        ) {
-                            pooledCell.snippet?.dispose();
-                            pooledCell.snippet = null;
-                            if (pooledCell.groupSnippet) {
-                                pooledCell.groupSnippet.update(resolvedContent.content, resolvedContent.groupParams);
-                            } else {
-                                pooledCell.content.replaceChildren();
-                                pooledCell.groupSnippet = mountSnippet(
-                                    pooledCell.content,
-                                    resolvedContent.content,
-                                    resolvedContent.groupParams,
-                                );
-                            }
-                        } else {
-                            pooledCell.snippet?.dispose();
-                            pooledCell.snippet = null;
-                            pooledCell.groupSnippet?.dispose();
-                            pooledCell.groupSnippet = null;
-                            setContent(pooledCell.content, resolvedContent.content);
-                        }
+                        renderPooledCellContent(pooledCell, row, layout.column);
                         const cellParams = {
                             id: row.rowId,
                             index: row.index,
@@ -1155,14 +1204,13 @@
                             column: layout.column,
                         };
                         const cellClass: string | undefined = [
-                            typeof layout.column.cellClass === "function"
-                                ? layout.column.cellClass(cellParams)
-                                : layout.column.cellClass,
+                            typeof layout.column.cellClass === "function" ? layout.column.cellClass(cellParams) : layout.column.cellClass,
                             layout.column.getCellClass?.(cellParams),
                         ]
                             .filter(Boolean)
                             .join(" ");
                         if (cellClass) cell.classList.add(...cellClass.split(/\s+/).filter(Boolean));
+                        cell.style.padding = "";
                         appliedCellStyleKeys.set(
                             cell,
                             applyStyles(cell, {
@@ -1214,15 +1262,10 @@
         if (columns.length === 0) return;
         const totalHeaderHeight: number = rowHeight * (viewportData.headerRowCount + 1);
         pane.style.height = `${totalHeaderHeight}px`;
-        pane.style.position = "relative";
         pane.style.width = `${width}px`;
         const extensionContext: SlotRenderContext<T> = { api: grid, state: grid.getState() };
 
-        const renderHeaderExtensions = (
-            column: ColumnLeafDef<T>,
-            index: number,
-            position: ColumnHeaderExtensionPosition,
-        ): HTMLElement[] => {
+        const renderHeaderExtensions = (column: ColumnLeafDef<T>, index: number, position: ColumnHeaderExtensionPosition): HTMLElement[] => {
             const params: HeaderRenderParams<T> = { column, index };
             const wrappers: HTMLElement[] = [];
             for (const extension of headerExtensionsSnapshot) {
@@ -1230,8 +1273,7 @@
                 const content: unknown = extension.render(params);
                 if (!hasSlotContent(content)) continue;
                 const wrapper: HTMLElement = document.createElement(position === "overlay" ? "div" : "span");
-                wrapper.className =
-                    position === "overlay" ? "omnigrid-header-overlay-item" : "omnigrid-header-extension";
+                wrapper.className = position === "overlay" ? "omnigrid-header-overlay-item" : "omnigrid-header-extension";
                 if (isSnippet<HeaderRenderParams<T>>(content)) {
                     const mountedSnippet: MountedSnippet<HeaderRenderParams<T>> = mountSnippet(wrapper, content, params);
                     headerExtensionSnippetDisposers.add(() => mountedSnippet.dispose());
@@ -1274,8 +1316,7 @@
                     depth,
                     columnCount: segment.columnCount,
                 };
-                const groupClass: string | undefined =
-                    typeof group.headerClass === "function" ? group.headerClass(groupParams) : group.headerClass;
+                const groupClass: string | undefined = typeof group.headerClass === "function" ? group.headerClass(groupParams) : group.headerClass;
                 const cellClass: string | undefined = [
                     "omnigrid-header-cell",
                     "omnigrid-header-group-cell",
@@ -1375,6 +1416,11 @@
             cell.style.top = `${-gapRows * rowHeight}px`;
             cell.style.height = `${(gapRows + 1) * rowHeight}px`;
             cell.style.width = `${layout.width}px`;
+            const headerParams: HeaderRenderParams<T> = { column, index: layout.index };
+            applyStyles(cell, {
+                ...column.headerStyle,
+                ...column.getHeaderStyle?.(headerParams),
+            });
             cell.style.touchAction = "none";
             cell.tabIndex = 0;
             cell.draggable = column.movable === true;
@@ -1382,19 +1428,18 @@
             if (column.sortIndex !== undefined) cell.dataset.sortIndex = String(column.sortIndex);
             if (column.sortable === true) cell.dataset.sortable = "true";
             if (column.movable === true) cell.dataset.movable = "true";
-            cell.setAttribute(
-                "aria-sort",
-                column.sortState === "asc" ? "ascending" : column.sortState === "desc" ? "descending" : "none",
-            );
+            cell.setAttribute("aria-sort", column.sortState === "asc" ? "ascending" : column.sortState === "desc" ? "descending" : "none");
 
             const startExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "start");
             const endExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "end");
             const overlayExtensions: HTMLElement[] = renderHeaderExtensions(column, layout.index, "overlay");
+            if (rootElement.dataset.omnigridResizingColumn === column.id) {
+                for (const extension of overlayExtensions) {
+                    extension.querySelector(".omnigrid-column-resize-handle")?.classList.add("omnigrid-column-resize-handle-active");
+                }
+            }
             const groupColumnRole = getGroupColumnRole(column, state.groupBy, state.groupColumnMode);
-            const defaultHeader: unknown =
-                groupColumnRole.isGroupColumn && state.groupColumnMode === "single"
-                    ? state.groupColumnHeader
-                    : column.header;
+            const defaultHeader: unknown = groupColumnRole.isGroupColumn && state.groupColumnMode === "single" ? state.groupColumnHeader : column.header;
             const label: unknown = column.headerRenderer ? column.headerRenderer(column) : defaultHeader;
             const headerMain: HTMLDivElement = document.createElement("div");
             headerMain.className = "omnigrid-header-main";
@@ -1486,8 +1531,7 @@
                     position: event.clientX < bounds.left + bounds.width / 2 ? "before" : "after",
                 });
             });
-            const filterable: boolean | undefined =
-                (column as ColumnLeafDef<T> & { filterable?: boolean }).filterable;
+            const filterable: boolean | undefined = (column as ColumnLeafDef<T> & { filterable?: boolean }).filterable;
             if (grid.hasFilterMenu() && filterable !== false) {
                 const trigger: HTMLButtonElement = document.createElement("button");
                 trigger.type = "button";
@@ -1553,6 +1597,7 @@
         const columns = [...viewportData.pinnedLeftColumns, ...viewportData.columns, ...viewportData.pinnedRightColumns];
         const key: string = JSON.stringify({
             contentWidth: layout.contentWidth,
+            scrollbarWidth: layout.scrollbarWidth,
             leftWidth: layout.leftWidth,
             centerWidth: layout.centerWidth,
             rightWidth: layout.rightWidth,
@@ -1563,25 +1608,13 @@
             hasFilterMenu: grid.hasFilterMenu(),
             filteredColumns: columns.map((item) => [item.column.id, isColumnFiltered(item.column)]),
             columns: columns.map((item) => [item.column.id, item.offset, item.width, item.column.header, item.column.sortState]),
-            groups: viewportData.columnGroups.map((view) => [
-                view.group.id,
-                view.group.header,
-                view.startIndex,
-                view.endIndex,
-                view.depth,
-            ]),
+            groups: viewportData.columnGroups.map((view) => [view.group.id, view.group.header, view.startIndex, view.endIndex, view.depth]),
         });
-        const currentHeaderRenderers: Array<ColumnLeafDef<T>["headerRenderer"]> = columns.map(
-            (item) => item.column.headerRenderer,
-        );
-        const currentGroupHeaderRenderers: Array<ColumnGroupDef<T>["headerRenderer"]> = viewportData.columnGroups.map(
-            (view) => view.group.headerRenderer,
-        );
+        const currentHeaderRenderers: Array<ColumnLeafDef<T>["headerRenderer"]> = columns.map((item) => item.column.headerRenderer);
+        const currentGroupHeaderRenderers: Array<ColumnGroupDef<T>["headerRenderer"]> = viewportData.columnGroups.map((view) => view.group.headerRenderer);
         const renderersChanged: boolean =
             currentHeaderRenderers.some((renderer, index) => renderer !== previousHeaderRenderers[index]) ||
-            currentGroupHeaderRenderers.some(
-                (renderer, index) => renderer !== previousGroupHeaderRenderers[index],
-            );
+            currentGroupHeaderRenderers.some((renderer, index) => renderer !== previousGroupHeaderRenderers[index]);
         const groupDefinitionsChanged: boolean =
             viewportData.columnGroups.length !== previousGroupViews.length ||
             viewportData.columnGroups.some((view, index) => {
@@ -1610,10 +1643,11 @@
 
         const rowHeight: number = grid.getState().headerRowHeight;
         const totalHeaderHeight: number = rowHeight * (viewportData.headerRowCount + 1);
+        const headerContentWidth: number = layout.contentWidth + layout.scrollbarWidth;
         headerRow.style.display = "flex";
         headerRow.style.height = `${totalHeaderHeight}px`;
-        headerRow.style.width = `${layout.contentWidth}px`;
-        headerViewport.style.width = `${layout.contentWidth}px`;
+        headerRow.style.width = `${headerContentWidth}px`;
+        headerViewport.style.width = `${headerContentWidth}px`;
 
         leftHeaderPane.className = "omnigrid-pinned omnigrid-pinned-left";
         leftHeaderPane.style.flex = `0 0 ${layout.leftWidth}px`;
@@ -1621,7 +1655,8 @@
         leftHeaderPane.style.position = "sticky";
         leftHeaderPane.style.top = "0";
         leftHeaderPane.style.zIndex = "4";
-        centralHeaderPane.className = "omnigrid-scrollable";
+        centralHeaderPane.className =
+            viewportData.pinnedRightColumns.length > 0 ? "omnigrid-scrollable omnigrid-scrollable-has-pinned-right" : "omnigrid-scrollable";
         centralHeaderPane.style.flex = `0 0 ${layout.centerWidth}px`;
         centralHeaderPane.style.position = "relative";
         centralHeaderPane.style.zIndex = "1";
@@ -1631,6 +1666,13 @@
         rightHeaderPane.style.right = `${layout.scrollbarWidth}px`;
         rightHeaderPane.style.top = "0";
         rightHeaderPane.style.zIndex = "4";
+        headerScrollbarCap.className = "omnigrid-header-scrollbar-cap";
+        headerScrollbarCap.style.background = "var(--omnigrid-header-background)";
+        headerScrollbarCap.style.borderBottom = "1px solid var(--omnigrid-header-border)";
+        headerScrollbarCap.style.flex = `0 0 ${layout.scrollbarWidth}px`;
+        headerScrollbarCap.style.position = "sticky";
+        headerScrollbarCap.style.right = "0";
+        headerScrollbarCap.style.zIndex = "4";
 
         renderHeaderPane(leftHeaderPane, viewportData.pinnedLeftColumns, 0, layout.leftWidth, viewportData, rowHeight);
         renderHeaderPane(centralHeaderPane, viewportData.columns, layout.leftWidth, layout.centerWidth, viewportData, rowHeight);
@@ -1682,9 +1724,7 @@
             return;
         }
 
-        const columnsKey: string = JSON.stringify(
-            layer.columns.map((item) => [item.column.id, item.offset, item.width]),
-        );
+        const columnsKey: string = JSON.stringify(layer.columns.map((item) => [item.column.id, item.offset, item.width]));
         if (!layer.pool) layer.pool = createPool(layer);
         if (layer.revision !== grid.getRevision() || layer.data !== data) {
             layer.pool.invalidate();
@@ -1707,10 +1747,28 @@
             for (const rowHost of layer.pool.getHosts()) {
                 const rowIndex: number = Number((rowHost as HTMLElement).dataset.rowIndex);
                 const rowOffset: number | undefined =
-                    viewportData.rowOffsets?.[rowIndex - viewportData.rowRange.start] ??
-                    viewportData.rows[rowIndex - viewportData.rowRange.start]?.offset;
+                    viewportData.rowOffsets?.[rowIndex - viewportData.rowRange.start] ?? viewportData.rows[rowIndex - viewportData.rowRange.start]?.offset;
                 if (rowOffset !== undefined) {
                     (rowHost as HTMLElement).style.transform = `translate3d(0, ${rowOffset - scrollTop}px, 0)`;
+                }
+            }
+        }
+    }
+
+    function refreshVisibleCells(columnIds?: ReadonlySet<string>): void {
+        for (const layer of [layers.left, layers.center, layers.right]) {
+            if (!layer.pool) continue;
+            for (const host of layer.pool.getHosts()) {
+                const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                if (!row) continue;
+                updateRowClasses(host as HTMLElement, row);
+                const cells: PooledCell<T>[] | undefined = pooledCellsByRow.get(host);
+                if (!cells) continue;
+                for (let index: number = 0; index < layer.columns.length; index += 1) {
+                    const layout = layer.columns[index];
+                    const pooledCell: PooledCell<T> | undefined = cells[index];
+                    if (!layout || !pooledCell || (columnIds && !columnIds.has(layout.column.id))) continue;
+                    renderPooledCellContent(pooledCell, row, layout.column);
                 }
             }
         }
@@ -1766,10 +1824,12 @@
         layers.right.columns = viewportData.pinnedRightColumns;
         layers.right.originX = leftWidth + scrollableWidth;
         layers.right.width = rightWidth;
+        centralRowsPane.className =
+            viewportData.pinnedRightColumns.length > 0 ? "omnigrid-scrollable omnigrid-scrollable-has-pinned-right" : "omnigrid-scrollable";
 
         rowContent.style.display = "flex";
         rowContent.style.height = rowHeight;
-        rowContent.style.width = `${contentWidth}px`;
+        rowContent.style.width = `${contentWidth + scrollbarWidth}px`;
         for (const pane of [leftRowsPane, centralRowsPane, rightRowsPane]) {
             pane.style.height = rowHeight;
             pane.style.flexShrink = "0";
@@ -1800,12 +1860,29 @@
         verticalViewport.style.top = `${headerHeight}px`;
         verticalViewport.style.height = rowHeight;
         headerViewport.style.height = `${headerHeight}px`;
-        headerViewport.style.width = `${contentWidth}px`;
+        headerViewport.style.width = `${contentWidth + scrollbarWidth}px`;
 
         syncHeader(viewportData, { leftWidth, centerWidth, rightWidth, scrollableWidth, contentWidth, scrollbarWidth });
         syncPoolLayer(layers.left, data, state, viewportData, scrollTop, synchronous);
         syncPoolLayer(layers.center, data, state, viewportData, scrollTop, synchronous);
         syncPoolLayer(layers.right, data, state, viewportData, scrollTop, synchronous);
+        if (state !== lastRowClassState || options !== lastRowClassOptions) {
+            for (const layer of [layers.left, layers.center, layers.right]) {
+                for (const host of layer.pool?.getHosts() ?? []) {
+                    const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                    if (row) updateRowClasses(host as HTMLElement, row);
+                }
+            }
+            lastRowClassState = state;
+            lastRowClassOptions = options;
+        }
+        const viewportRight: number = horizontalViewport.getBoundingClientRect().right;
+        const headerPinnedCorrection: number = Math.max(0, viewportRight - headerViewport.getBoundingClientRect().right);
+        const rowPinnedCorrection: number = Math.max(0, viewportRight - rowContent.getBoundingClientRect().right);
+        const headerCorrectionTransform: string = headerPinnedCorrection > 0 ? `translateX(${headerPinnedCorrection}px)` : "";
+        rightHeaderPane.style.transform = headerCorrectionTransform;
+        headerScrollbarCap.style.transform = headerCorrectionTransform;
+        rightRowsPane.style.transform = rowPinnedCorrection > 0 ? `translateX(${rowPinnedCorrection}px)` : "";
         syncOverlay(state.overlay, headerHeight, scrollbarWidth);
     }
 
@@ -1836,8 +1913,7 @@
         const velocity: number = Math.max(Math.abs(top - scrollSample.top), Math.abs(left - scrollSample.left)) / elapsed;
         const enteredFastScroll: boolean = velocity >= FAST_SCROLL_VELOCITY && scrollSample.velocity < FAST_SCROLL_VELOCITY;
         const largeJump: boolean =
-            Math.abs(top - scrollSample.top) >= verticalViewport.clientHeight ||
-            Math.abs(left - scrollSample.left) >= horizontalViewport.clientWidth;
+            Math.abs(top - scrollSample.top) >= verticalViewport.clientHeight || Math.abs(left - scrollSample.left) >= horizontalViewport.clientWidth;
         scrollSample = { top, left, time: now, velocity };
 
         if (largeJump || enteredFastScroll) {
@@ -1864,11 +1940,81 @@
     });
 
     $effect(() => {
+        return grid.on("cellsRefresh", ({ columnIds }) => {
+            refreshVisibleCells(columnIds ? new Set<string>(columnIds) : undefined);
+        });
+    });
+
+    $effect(() => {
         controller.update(options);
+    });
+
+    $effect(() => {
+        options.scale;
+        options.plugins;
+        style;
+        className;
+        if (mounted) synchronizeCssScale();
     });
 
     onMount(() => {
         mounted = true;
+        const scaleObserver: MutationObserver = new MutationObserver(synchronizeCssScale);
+        let scaleObserverTarget: HTMLElement | null = rootElement;
+        while (scaleObserverTarget) {
+            scaleObserver.observe(scaleObserverTarget, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+            scaleObserverTarget = scaleObserverTarget.parentElement;
+        }
+        synchronizeCssScale();
+        let touchScrollStart: TouchScrollStart | null = null;
+        const handleWheel = (event: WheelEvent): void => {
+            const state: GridState<T> = grid.getState();
+            if (state.overlay.type !== null) return;
+
+            const deltaScale: number =
+                event.deltaMode === WheelEvent.DOM_DELTA_LINE
+                    ? state.rowHeight
+                    : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+                      ? verticalViewport.clientHeight
+                      : 1;
+            const deltaY: number = event.deltaY * deltaScale;
+            const maxScrollTop: number = Math.max(0, verticalViewport.scrollHeight - verticalViewport.clientHeight);
+            const nextScrollTop: number = Math.max(0, Math.min(maxScrollTop, verticalViewport.scrollTop + deltaY));
+            if (nextScrollTop === verticalViewport.scrollTop) return;
+
+            verticalViewport.scrollTop = nextScrollTop;
+            if (event.deltaX !== 0) horizontalViewport.scrollLeft += event.deltaX * deltaScale;
+            if (event.cancelable) event.preventDefault();
+        };
+        const handleTouchStart = (event: TouchEvent): void => {
+            const touch: Touch | undefined = event.touches[0];
+            if (!touch) return;
+            touchScrollStart = {
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+                scrollTop: verticalViewport.scrollTop,
+            };
+        };
+        const handleTouchMove = (event: TouchEvent): void => {
+            const touch: Touch | undefined = event.touches[0];
+            const start: TouchScrollStart | null = touchScrollStart;
+            if (!touch || !start || grid.getState().overlay.type !== null) return;
+
+            const deltaY: number = start.clientY - touch.clientY;
+            const deltaX: number = start.clientX - touch.clientX;
+            if (Math.abs(deltaY) <= Math.abs(deltaX)) return;
+
+            const maxScrollTop: number = Math.max(0, verticalViewport.scrollHeight - verticalViewport.clientHeight);
+            const nextScrollTop: number = Math.max(0, Math.min(maxScrollTop, start.scrollTop + deltaY));
+            if (nextScrollTop === verticalViewport.scrollTop) return;
+
+            verticalViewport.scrollTop = nextScrollTop;
+            if (event.cancelable) event.preventDefault();
+        };
+        const clearTouchStart = (): void => {
+            touchScrollStart = null;
+        };
+
         scrollSample = {
             top: verticalViewport.scrollTop,
             left: horizontalViewport.scrollLeft,
@@ -1917,11 +2063,7 @@
         let activeHoverTarget: HTMLElement | null = null;
         let popupListenersAttached: boolean = false;
 
-        function mountPopupControlSnippet(
-            target: HTMLElement,
-            snippet: Snippet<[SvelteControlRendererParams]>,
-            params: SvelteControlRendererParams,
-        ): void {
+        function mountPopupControlSnippet(target: HTMLElement, snippet: Snippet<[SvelteControlRendererParams]>, params: SvelteControlRendererParams): void {
             const mountedSnippet: MountedSnippet<SvelteControlRendererParams> = mountSnippet(target, snippet, params);
             const dispose: () => void = () => {
                 mountedSnippet.dispose();
@@ -2002,23 +2144,17 @@
             }
 
             const left: number = Math.max(8, Math.min(anchorRect.left, window.innerWidth - rect.width - 8));
-            const top: number =
-                placement === "bottom" ? belowTop : Math.max(8, anchorRect.top - rect.height - 6);
+            const top: number = placement === "bottom" ? belowTop : Math.max(8, anchorRect.top - rect.height - 6);
             tooltipElement.style.left = `${left}px`;
             tooltipElement.style.top = `${top}px`;
             tooltipElement.dataset.placement = placement;
-            tooltipElement.style.setProperty(
-                "--omnigrid-tooltip-arrow-x",
-                `${Math.max(8, Math.min(pointer.clientX - left, rect.width - 8))}px`,
-            );
+            tooltipElement.style.setProperty("--omnigrid-tooltip-arrow-x", `${Math.max(8, Math.min(pointer.clientX - left, rect.width - 8))}px`);
             tooltipElement.style.setProperty("--omnigrid-tooltip-arrow-y", placement === "bottom" ? "0px" : `${rect.height}px`);
         }
 
         const handlePointerOver = (event: PointerEvent): void => {
             if (!(event.target instanceof Element)) return;
-            const cellContainer: HTMLElement | null = event.target.closest<HTMLElement>(
-                '[role="cell"], [role="columnheader"]',
-            );
+            const cellContainer: HTMLElement | null = event.target.closest<HTMLElement>('[role="cell"], [role="columnheader"]');
             if (!cellContainer || !rootElement.contains(cellContainer)) {
                 dismissTooltip();
                 return;
@@ -2036,15 +2172,9 @@
                 dismissTooltip();
                 return;
             }
-            const nestedTruncation: HTMLElement | null = isCell
-                ? content.querySelector<HTMLElement>(".omnigrid-cell-truncated")
-                : null;
+            const nestedTruncation: HTMLElement | null = isCell ? content.querySelector<HTMLElement>(".omnigrid-cell-truncated") : null;
             const overflowTarget: HTMLElement | null =
-                nestedTruncation && isOverflowed(nestedTruncation)
-                    ? nestedTruncation
-                    : isOverflowed(content)
-                      ? content
-                      : null;
+                nestedTruncation && isOverflowed(nestedTruncation) ? nestedTruncation : isOverflowed(content) ? content : null;
             const text: string = content.textContent ?? "";
             if (!overflowTarget || !text) {
                 dismissTooltip();
@@ -2052,12 +2182,9 @@
             }
 
             const columnId: string | undefined = isCell ? cellContainer.dataset.columnId : undefined;
-            const columnOptions: CellTooltipOptions | undefined =
-                isCell && columnId ? getColumnTooltipOptions(columnId) : undefined;
-            const renderer: SvelteCellTooltipRenderer | undefined =
-                columnOptions?.renderer ?? options.cellTooltipRenderer;
-            const tooltipClassName: string | undefined =
-                columnOptions?.className ?? options.cellTooltipClassName;
+            const columnOptions: CellTooltipOptions | undefined = isCell && columnId ? getColumnTooltipOptions(columnId) : undefined;
+            const renderer: SvelteCellTooltipRenderer | undefined = columnOptions?.renderer ?? options.cellTooltipRenderer;
+            const tooltipClassName: string | undefined = columnOptions?.className ?? options.cellTooltipClassName;
             const anchorRect: DOMRect = overflowTarget.getBoundingClientRect();
             const pointer: { clientX: number; clientY: number } = { clientX: event.clientX, clientY: event.clientY };
             activeTooltipContainer = cellContainer;
@@ -2079,7 +2206,7 @@
             while (current && current !== popupElement) {
                 const parent: Node | null = current.parentNode;
                 if (!parent) return [];
-                const index: number = Array.from(parent.childNodes).indexOf(current);
+                const index: number = Array.from(parent.childNodes).findIndex((child: ChildNode) => child === current);
                 if (index < 0) return [];
                 path.unshift(index);
                 current = parent;
@@ -2103,18 +2230,12 @@
             const active: Element | null = document.activeElement;
             const focusIsInPopup: boolean = active instanceof HTMLElement && popupElement.contains(active);
             const focusId: string | undefined =
-                focusIsInPopup && active instanceof HTMLElement
-                    ? active.dataset.omnigridControlId || active.id || undefined
-                    : undefined;
+                focusIsInPopup && active instanceof HTMLElement ? active.dataset.omnigridControlId || active.id || undefined : undefined;
             const focusPath: number[] = focusIsInPopup && active ? popupFocusPath(active) : [];
             const selectionStart: number | null =
-                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
-                    ? active.selectionStart
-                    : null;
+                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search") ? active.selectionStart : null;
             const selectionEnd: number | null =
-                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search")
-                    ? active.selectionEnd
-                    : null;
+                active instanceof HTMLInputElement && (active.type === "text" || active.type === "search") ? active.selectionEnd : null;
             const scrollTop: number = popupElement.scrollTop;
             const scrollLeft: number = popupElement.scrollLeft;
 
@@ -2163,8 +2284,7 @@
                 const anchorHeight: number = popup.anchor.height ?? 0;
                 const rightAlignedLeft: number = popup.anchor.x + anchorWidth - rect.width;
                 const defaultLeft: number = popup.placement === "bottom-end" ? rightAlignedLeft : popup.anchor.x;
-                const desiredLeft: number =
-                    defaultLeft + rect.width > maxRight || defaultLeft < minLeft ? rightAlignedLeft : defaultLeft;
+                const desiredLeft: number = defaultLeft + rect.width > maxRight || defaultLeft < minLeft ? rightAlignedLeft : defaultLeft;
                 const maxLeft: number = Math.max(minLeft, maxRight - rect.width);
                 left = Math.min(Math.max(desiredLeft, minLeft), maxLeft);
                 top = popup.anchor.y + anchorHeight;
@@ -2178,14 +2298,9 @@
             popupElement.scrollLeft = scrollLeft;
 
             if (focusIsInPopup) {
-                const focusable: HTMLElement[] = Array.from(
-                    popupElement.querySelectorAll<HTMLElement>("input, button, select, textarea, [tabindex]"),
-                );
+                const focusable: HTMLElement[] = Array.from(popupElement.querySelectorAll<HTMLElement>("input, button, select, textarea, [tabindex]"));
                 let restored: HTMLElement | undefined = focusId
-                    ? focusable.find(
-                          (element) =>
-                              element.dataset.omnigridControlId === focusId || element.id === focusId,
-                      )
+                    ? focusable.find((element) => element.dataset.omnigridControlId === focusId || element.id === focusId)
                     : undefined;
                 if (!restored && focusPath.length > 0) {
                     let target: Node = popupElement;
@@ -2259,27 +2374,60 @@
 
         rootElement.addEventListener("pointerover", handlePointerOver);
         rootElement.addEventListener("pointerout", handlePointerOut);
+        const handleResizePointerDown = (event: PointerEvent): void => {
+            const target: EventTarget | null = event.target;
+            if (!(target instanceof Element)) return;
+            const handle: HTMLElement | null = target.closest<HTMLElement>(".omnigrid-column-resize-handle");
+            const columnId: string | undefined = handle?.closest<HTMLElement>(".omnigrid-header-cell")?.dataset.columnId;
+            if (!handle || !columnId) return;
+            rootElement.dataset.omnigridResizingColumn = columnId;
+            handle.classList.add("omnigrid-column-resize-handle-active");
+        };
+        const clearResizeIndicator = (): void => {
+            delete rootElement.dataset.omnigridResizingColumn;
+            for (const handle of rootElement.querySelectorAll<HTMLElement>(".omnigrid-column-resize-handle-active")) {
+                handle.classList.remove("omnigrid-column-resize-handle-active");
+            }
+        };
+        rootElement.addEventListener("pointerdown", handleResizePointerDown, true);
+        document.addEventListener("pointerup", clearResizeIndicator);
+        document.addEventListener("pointercancel", clearResizeIndicator);
         rootElement.addEventListener("scroll", dismissTooltip, { capture: true, passive: true });
         window.addEventListener("scroll", dismissTooltip, true);
         window.addEventListener("resize", dismissTooltip);
+        horizontalViewport.addEventListener("wheel", handleWheel, { passive: false });
+        horizontalViewport.addEventListener("touchstart", handleTouchStart, { passive: true });
+        horizontalViewport.addEventListener("touchmove", handleTouchMove, { passive: false });
+        horizontalViewport.addEventListener("touchend", clearTouchStart);
+        horizontalViewport.addEventListener("touchcancel", clearTouchStart);
 
         const observer: ResizeObserver = new ResizeObserver(measureViewport);
         observer.observe(horizontalViewport);
+        observer.observe(verticalViewport);
         measureViewport();
         syncSlots();
         onGridReady?.(grid);
 
         return () => {
             mounted = false;
+            scaleObserver.disconnect();
             observer.disconnect();
             unsubscribePopup();
             detachPopupListeners();
             refreshPopup = null;
             rootElement.removeEventListener("pointerover", handlePointerOver);
             rootElement.removeEventListener("pointerout", handlePointerOut);
+            rootElement.removeEventListener("pointerdown", handleResizePointerDown, true);
+            document.removeEventListener("pointerup", clearResizeIndicator);
+            document.removeEventListener("pointercancel", clearResizeIndicator);
             rootElement.removeEventListener("scroll", dismissTooltip, true);
             window.removeEventListener("scroll", dismissTooltip, true);
             window.removeEventListener("resize", dismissTooltip);
+            horizontalViewport.removeEventListener("wheel", handleWheel);
+            horizontalViewport.removeEventListener("touchstart", handleTouchStart);
+            horizontalViewport.removeEventListener("touchmove", handleTouchMove);
+            horizontalViewport.removeEventListener("touchend", clearTouchStart);
+            horizontalViewport.removeEventListener("touchcancel", clearTouchStart);
             dismissTooltip();
             tooltipPortal.remove();
             popupElement.replaceChildren();
@@ -2314,7 +2462,7 @@
     });
 </script>
 
-<div bind:this={rootElement} class="omnigrid-root {className}" style={rootStyle}>
+<div bind:this={rootElement} class="omnigrid-root omnigrid-adapter-svelte {className}" style={rootStyle}>
     <div class="omnigrid-layout" style="height: 100%; min-height: 0; position: relative;">
         <div bind:this={topSlot} class="omnigrid-slot omnigrid-slot-top" style="display: none;"></div>
         <div class="omnigrid-layout-body" style="min-height: 0;">
@@ -2337,6 +2485,7 @@
                             <div bind:this={leftHeaderPane}></div>
                             <div bind:this={centralHeaderPane}></div>
                             <div bind:this={rightHeaderPane}></div>
+                            <div bind:this={headerScrollbarCap} aria-hidden="true"></div>
                         </div>
                     </div>
                     <div bind:this={rowContent} data-row-content="true" role="rowgroup">
@@ -2353,13 +2502,7 @@
                 </div>
                 <div bind:this={bodyTopSlot} class="omnigrid-slot omnigrid-slot-bodyTop" style="display: none;"></div>
                 <div bind:this={bodyBottomSlot} class="omnigrid-slot omnigrid-slot-bodyBottom" style="display: none;"></div>
-                <div
-                    bind:this={bodyOverlay}
-                    class="omnigrid-overlay omnigrid-overlay-body"
-                    role="status"
-                    aria-live="polite"
-                    style="display: none;"
-                ></div>
+                <div bind:this={bodyOverlay} class="omnigrid-overlay omnigrid-overlay-body" role="status" aria-live="polite" style="display: none;"></div>
                 <div
                     bind:this={verticalViewport}
                     class="omnigrid-vertical-scrollport"
@@ -2374,13 +2517,7 @@
             <div bind:this={rightSlot} class="omnigrid-slot omnigrid-slot-right" style="display: none;"></div>
         </div>
         <div bind:this={bottomSlot} class="omnigrid-slot omnigrid-slot-bottom" style="display: none;"></div>
-        <div
-            bind:this={fullOverlay}
-            class="omnigrid-overlay omnigrid-overlay-full"
-            role="status"
-            aria-live="polite"
-            style="display: none;"
-        ></div>
+        <div bind:this={fullOverlay} class="omnigrid-overlay omnigrid-overlay-full" role="status" aria-live="polite" style="display: none;"></div>
     </div>
 </div>
 
