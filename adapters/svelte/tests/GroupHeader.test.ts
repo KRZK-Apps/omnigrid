@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Grid } from "@omnigrid/core";
 import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it } from "vitest";
@@ -17,11 +15,14 @@ describe("grouped column headers", () => {
     it("renders nested group rows, group snippets, and full-height standalone headers", async () => {
         const target: HTMLDivElement = document.createElement("div");
         const sharedStyles: HTMLStyleElement = document.createElement("style");
-        const stylesheet: string = readFileSync(resolve(process.cwd(), "../../style/src/index.css"), "utf8");
-        const borderRuleStart: number = stylesheet.indexOf('.omnigrid-scrollable-has-pinned-right [role="cell"]:last-child,');
-        const borderRuleEnd: number = stylesheet.indexOf("\n}", borderRuleStart);
-        if (borderRuleStart < 0 || borderRuleEnd < 0) throw new Error("Shared header border rule was not found");
-        sharedStyles.textContent = stylesheet.slice(borderRuleStart, borderRuleEnd + 2);
+        sharedStyles.textContent = `
+            [role="columnheader"] {
+                border-right: 1px solid rgb(1, 2, 3);
+            }
+            .omnigrid-scrollable-has-pinned-right [role="columnheader"]:last-child {
+                border-right-color: transparent;
+            }
+        `;
         document.head.appendChild(sharedStyles);
         const exposed: { grid: Grid<Row> | null } = { grid: null };
         const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
@@ -62,6 +63,7 @@ describe("grouped column headers", () => {
             const rowHeight: number = grid.getState().headerRowHeight;
             const centralHeaderPane: HTMLElement | null = target.querySelector(".omnigrid-header-viewport .omnigrid-scrollable");
             if (!centralHeaderPane) throw new Error("Central header pane was not rendered");
+            expect(centralHeaderPane.classList.contains("omnigrid-scrollable-has-pinned-right")).toBe(false);
             expect(viewportData.headerRowCount).toBe(2);
             expect(centralHeaderPane.querySelectorAll(".omnigrid-header-group-row")).toHaveLength(2);
             expect(target.querySelector(".outer-group-header")?.textContent).toBe("Group: Outer");

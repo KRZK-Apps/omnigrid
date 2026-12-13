@@ -1928,8 +1928,7 @@
         leftHeaderPane.style.position = "sticky";
         leftHeaderPane.style.top = "0";
         leftHeaderPane.style.zIndex = "4";
-        centralHeaderPane.className =
-            viewportData.pinnedRightColumns.length > 0 ? "omnigrid-scrollable omnigrid-scrollable-has-pinned-right" : "omnigrid-scrollable";
+        centralHeaderPane.className = "omnigrid-scrollable";
         centralHeaderPane.style.flex = `0 0 ${layout.centerWidth}px`;
         centralHeaderPane.style.position = "relative";
         centralHeaderPane.style.zIndex = "1";
