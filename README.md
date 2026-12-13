@@ -114,6 +114,7 @@ grid.destroy();
 | Template                                                                                              | Description                                                                                     |
 | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [Next.js Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-nextjs-admin-dashboard)     | A Next.js admin starter featuring a virtualized user grid, pinned columns, and row actions.     |
+| [Svelte Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-svelte-admin-dashboard)       | A SvelteKit admin starter featuring a virtualized user grid, pinned columns, and row actions.   |
 
 ## Links
 
