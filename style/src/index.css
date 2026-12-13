@@ -236,7 +236,7 @@
 }
 
 .omnigrid-scrollable-has-pinned-right [role="cell"]:last-child,
-.omnigrid-scrollable-has-pinned-right [role="columnheader"]:last-child {
+.omnigrid-scrollable-has-pinned-right .omnigrid-leaf-header-row [role="columnheader"]:last-child {
     border-right-color: transparent;
 }
 

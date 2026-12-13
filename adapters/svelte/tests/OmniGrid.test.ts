@@ -58,6 +58,10 @@ describe("OmniGrid", () => {
                     throw new Error("Grid instance was not exposed by the component");
                 })();
             expect(target.querySelector('[role="columnheader"]')?.textContent).toBe("Name");
+                const headerMain: HTMLElement | null = target.querySelector('[role="columnheader"] .omnigrid-header-main');
+                const headerLabel: HTMLElement | null = target.querySelector('[role="columnheader"] .omnigrid-header-label');
+                expect(headerMain?.style.whiteSpace).toBe("nowrap");
+                expect(headerLabel?.style.whiteSpace).toBe("nowrap");
             const initialPoolSize: number = target.querySelectorAll("[data-pool-layer] .omnigrid-row").length;
             expect(initialPoolSize).toBeGreaterThan(0);
             expect(initialPoolSize).toBeLessThan(100);

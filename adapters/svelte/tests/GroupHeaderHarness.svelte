@@ -24,7 +24,7 @@
 <OmniGrid
     options={{
         columns: [
-            { id: "solo", field: "solo", header: "Solo", width: 120 },
+            { id: "solo", field: "solo", header: "Solo", width: 120, pinned: "right" },
             {
                 id: "outer",
                 header: "Outer",
