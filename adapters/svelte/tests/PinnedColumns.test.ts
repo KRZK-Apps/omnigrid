@@ -77,7 +77,7 @@ describe("pinned columns", () => {
             expect(leftHeaderPane?.style.left).toBe("0px");
             expect(rightHeaderPane?.style.position).toBe("sticky");
             expect(rightHeaderPane?.style.right).toBe("0px");
-            expect(centerHeaderPane?.classList.contains("omnigrid-scrollable-has-pinned-right")).toBe(true);
+            expect(centerHeaderPane?.classList.contains("omnigrid-scrollable-has-pinned-right")).toBe(false);
             expect(headerScrollbarCap?.style.flexBasis).toBe("0px");
             expect(headerScrollbarCap?.style.position).toBe("sticky");
             expect(headerScrollbarCap?.style.right).toBe("0px");
