@@ -15,21 +15,21 @@ Svelte 5 adapter for **OmniGrid** that renders the headless `@omnigrid/core` eng
 ```svelte
 <script lang="ts">
     import { OmniGrid } from "@omnigrid/svelte";
-    import type { SvelteGridOptions } from "@omnigrid/svelte";
 
     interface Row {
         id: string;
         name: string;
     }
-
-    const options: SvelteGridOptions<Row> = {
-        columns: [{ id: "name", field: "name", header: "Name", width: 220 }],
-        data: [{ id: "1", name: "Ada" }],
-        getRowId: (row) => row.id,
-    };
 </script>
 
-<OmniGrid {options} height={400} />
+<OmniGrid
+    columns={[{ id: "name", field: "name", header: "Name", width: 220 }]}
+    data={[{ id: "1", name: "Ada" }]}
+    getRowId={(row) => row.id}
+    height={400}
+    borderRadius={8}
+    style={{ backgroundColor: "white" }}
+/>
 ```
 
 ## Documentation & Links

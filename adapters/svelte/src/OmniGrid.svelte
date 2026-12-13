@@ -5,6 +5,7 @@
         flattenColumns,
         getCellValue,
         isActiveCondition,
+        type CellSpan,
         type CellRenderParams,
         type ColumnHeaderExtension,
         type ColumnHeaderExtensionPosition,
@@ -27,6 +28,7 @@
         type PooledRow,
         type RowClickEvent,
         type RowId,
+        type RowSpanLayout,
         type RowRenderParams,
         type RowStyle,
         type UIPopupDescriptor,
@@ -39,6 +41,7 @@
     } from "@omnigrid/core";
     import type { Component, Snippet } from "svelte";
     import SnippetRenderer from "./SnippetRenderer.svelte";
+    import { hasBoundedFillParentHeight, hasBoundedFlexHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
     import { computeGroupSegments } from "./groupHeader.js";
     import type {
         SvelteCellTooltipParams,
@@ -46,6 +49,9 @@
         SvelteCellTooltipRenderer,
         SvelteColumnLeafDef,
         SvelteControlRendererParams,
+        SvelteGridOptions,
+        SvelteGridStyle,
+        GridSizingMode,
         OmniGridProps,
         SvelteOverlayRenderer,
         SvelteSlotComponentParams,
@@ -55,6 +61,8 @@
     import { useGrid } from "./useGrid.svelte.js";
 
     const COLUMN_DRAG_TYPE: string = "application/x-omnigrid-column";
+    const FILL_ZERO_HEIGHT_FALLBACK: number = 300;
+    const OFFSCREEN_X: number = -200000;
 
     interface MountedSnippet<TParams> {
         update(snippet: Snippet<[TParams]>, params: TParams): void;
@@ -97,12 +105,30 @@
     interface PoolLayer<T> {
         rowsLayer: HTMLDivElement | null;
         columns: ViewportData<T>["columns"];
+        viewportData: ViewportData<T> | null;
         originX: number;
         width: number;
         pool: DomPool<unknown> | null;
         revision: number;
         data: unknown[] | null;
         columnsKey: string;
+    }
+
+    interface RowSpanLayouts {
+        central: RowSpanLayout | null;
+        left: RowSpanLayout | null;
+        right: RowSpanLayout | null;
+    }
+
+    interface RowSpanCache<T> {
+        revision: number;
+        columns: ColumnLeafDef<T>[] | null;
+        offsets: ViewportData<T>["columnOffsets"] | null;
+        pinnedLeftColumns: ColumnLeafDef<T>[] | null;
+        pinnedLeftOffsets: ViewportData<T>["pinnedLeftOffsets"] | null;
+        pinnedRightColumns: ColumnLeafDef<T>[] | null;
+        pinnedRightOffsets: ViewportData<T>["pinnedRightOffsets"] | null;
+        layouts: Map<number, RowSpanLayouts>;
     }
 
     interface CellTooltipOptions {
@@ -114,7 +140,21 @@
         updateOptions(options: { selectionColumnWidth: number }): void;
     }
 
-    let { options, height = 400, className = "", ariaLabel = "Data grid", style = "", onGridReady }: OmniGridProps<T> = $props();
+    let {
+        options: optionsProp = {},
+        height,
+        sizingMode: sizingModeProp,
+        minHeight = 3,
+        className = "",
+        ariaLabel = "Data grid",
+        borderRadius,
+        style = "",
+        onGridReady,
+        ...directOptions
+    }: OmniGridProps<T> = $props();
+    let options: Omit<SvelteGridOptions<T>, "onGridReady"> = $derived({ ...optionsProp, ...directOptions });
+    let sizingMode: GridSizingMode = $derived(sizingModeProp ?? (height !== undefined ? "fixed" : "fill"));
+    let fillHeight: number | null = $state(null);
 
     // The effect below applies changed prop references to this initial core instance.
     // svelte-ignore state_referenced_locally
@@ -122,7 +162,7 @@
     const grid: Grid<T> = controller.grid;
     let gridState: GridState<T> = $derived(controller.state);
     let lastRowClassState: GridState<T> | null = null;
-    let lastRowClassOptions: OmniGridProps<T>["options"] | null = null;
+    let lastRowClassOptions: Omit<SvelteGridOptions<T>, "onGridReady"> | null = null;
 
     let horizontalViewport: HTMLDivElement;
     let verticalViewport: HTMLDivElement;
@@ -154,9 +194,19 @@
     let refreshPopup: (() => void) | null = null;
 
     const layers: { left: PoolLayer<T>; center: PoolLayer<T>; right: PoolLayer<T> } = {
-        left: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
-        center: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
-        right: { rowsLayer: null, columns: [], originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        left: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        center: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        right: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+    };
+    const spanCache: RowSpanCache<T> = {
+        revision: -1,
+        columns: null,
+        offsets: null,
+        pinnedLeftColumns: null,
+        pinnedLeftOffsets: null,
+        pinnedRightColumns: null,
+        pinnedRightOffsets: null,
+        layouts: new Map(),
     };
     let headerColumnsKey: string = "";
     let currentScrollTop: number = 0;
@@ -189,7 +239,7 @@
     let activeOverlayTarget: HTMLDivElement | null = null;
     let activeOverlayState: OverlayState | null = null;
     let activeOverlayGridState: GridState<T> | null = null;
-    let activeOverlayRenderers: OmniGridProps<T>["options"]["overlayComponents"] = undefined;
+    let activeOverlayRenderers: SvelteGridOptions<T>["overlayComponents"] = undefined;
     let tooltipColumns: GridState<T>["columns"] | null = null;
     const columnTooltipOptions: Map<string, CellTooltipOptions> = new Map();
     let lastCssScale: number | undefined;
@@ -198,9 +248,40 @@
     const FAST_SCROLL_VELOCITY: number = 2;
     const SCROLL_IDLE_WINDOW: number = 150;
 
-    let rootStyle: string = $derived(
-        `height: ${typeof height === "number" ? `${height}px` : height}; ${style} ${options.scale !== undefined ? `--omnigrid-scale: ${options.scale};` : ""}`,
-    );
+    let rootStyle: string = $derived.by(() => {
+        const objectStyleHeight: string | number | undefined = typeof style === "string" ? undefined : style.height;
+        const heightStyle: string =
+            sizingMode === "fixed"
+                ? `height: ${typeof height === "number" ? `${height}px` : height};`
+                : sizingMode === "fill"
+                  ? `height: ${
+                        objectStyleHeight !== undefined
+                            ? cssStyleValue("height", objectStyleHeight)
+                            : fillHeight === null
+                              ? "100%"
+                              : `${fillHeight}px`
+                    };`
+                  : "";
+        const scaleStyle: string = options.scale !== undefined ? `--omnigrid-scale: ${options.scale};` : "";
+        const borderRadiusStyle: string = borderRadius !== undefined ? `--omnigrid-border-radius: ${borderRadius}px;` : "";
+        const legacyStyle: string = typeof style === "string" ? style : "";
+        return `${heightStyle} display: flex; flex-direction: column; min-height: 0; ${legacyStyle} ${scaleStyle} ${borderRadiusStyle}`;
+    });
+    let layoutStyle: string = $derived.by(() => {
+        const styleHeight: string =
+            sizingMode === "fixed"
+                ? typeof height === "number"
+                    ? `${height}px`
+                    : (height ?? "")
+                : sizingMode === "fill"
+                  ? typeof style === "object" && style.height !== undefined
+                      ? cssStyleValue("height", style.height)
+                      : "100%"
+                  : "auto";
+        const customStyle: string = typeof style === "object" ? styleObjectToCssText(style, true) : "";
+        const fillStyles: string = sizingMode === "fill" ? "min-height: 0; flex: 1 1 0;" : "";
+        return `${customStyle} height: ${styleHeight}; ${fillStyles} position: relative;`;
+    });
 
     function mountSnippet<TParams>(target: HTMLElement, snippet: Snippet<[TParams]>, params: TParams): MountedSnippet<TParams> {
         let currentSnippet: Snippet<[TParams]> = snippet;
@@ -393,8 +474,183 @@
         return value;
     }
 
+    function getCachedRowSpans(viewport: ViewportData<T>, rowData: T, rowIndex: number): RowSpanLayouts {
+        const revision: number = grid.getRevision();
+        const sameWindow: boolean =
+            spanCache.revision === revision &&
+            spanCache.columns === viewport.leafColumns &&
+            spanCache.offsets === viewport.columnOffsets &&
+            spanCache.pinnedLeftColumns === viewport.pinnedLeftLeafColumns &&
+            spanCache.pinnedLeftOffsets === viewport.pinnedLeftOffsets &&
+            spanCache.pinnedRightColumns === viewport.pinnedRightLeafColumns &&
+            spanCache.pinnedRightOffsets === viewport.pinnedRightOffsets;
+        if (!sameWindow) {
+            spanCache.revision = revision;
+            spanCache.columns = viewport.leafColumns;
+            spanCache.offsets = viewport.columnOffsets;
+            spanCache.pinnedLeftColumns = viewport.pinnedLeftLeafColumns;
+            spanCache.pinnedLeftOffsets = viewport.pinnedLeftOffsets;
+            spanCache.pinnedRightColumns = viewport.pinnedRightLeafColumns;
+            spanCache.pinnedRightOffsets = viewport.pinnedRightOffsets;
+            spanCache.layouts.clear();
+        }
+        const cached: RowSpanLayouts | undefined = spanCache.layouts.get(rowIndex);
+        if (cached) return cached;
+
+        const resolve = (columns: ColumnLeafDef<T>[], offsets: ViewportData<T>["columnOffsets"]): RowSpanLayout | null => {
+            if (!columns.some((column) => column.colSpan !== undefined)) return null;
+            return grid.getRowSpans(rowData, rowIndex, columns, offsets);
+        };
+        const layouts: RowSpanLayouts = {
+            central: resolve(viewport.leafColumns, viewport.columnOffsets),
+            left: resolve(viewport.pinnedLeftLeafColumns, viewport.pinnedLeftOffsets),
+            right: resolve(viewport.pinnedRightLeafColumns, viewport.pinnedRightOffsets),
+        };
+        spanCache.layouts.set(rowIndex, layouts);
+        return layouts;
+    }
+
+    function sliceSpanLayoutForLayer(
+        viewport: ViewportData<T>,
+        layerColumns: ViewportData<T>["columns"],
+        isCentral: boolean,
+        layout: RowSpanLayout | null,
+    ): RowSpanLayout | null {
+        if (!layout) return null;
+        const start: number = isCentral ? viewport.columnRange.start : 0;
+        const spans: CellSpan[] = [];
+        const widths: number[] = [];
+        const offsets: number[] = [];
+
+        for (let slot: number = 0; slot < layerColumns.length; slot += 1) {
+            const globalIndex: number = start + slot;
+            const cell: CellSpan | undefined = layout.spans[globalIndex];
+            const leafOffset: number = layerColumns[slot]?.offset ?? 0;
+            if (!cell) {
+                spans.push({ span: 1, covered: false });
+                widths.push(layerColumns[slot]?.width ?? 0);
+                offsets.push(leafOffset);
+                continue;
+            }
+            if (cell.covered) {
+                let origin: number = globalIndex;
+                while (origin > 0 && layout.spans[origin]?.covered) origin -= 1;
+                const originCovered: boolean = layout.spans[origin]?.covered ?? true;
+                if (!originCovered && origin < start) {
+                    if (slot > 0 && layout.spans[globalIndex - 1]?.covered && globalIndex - 1 >= start) {
+                        spans.push({ span: 1, covered: true });
+                        widths.push(0);
+                        offsets.push(leafOffset);
+                        continue;
+                    }
+                    const originSpan: number = layout.spans[origin]?.span ?? 1;
+                    const originEnd: number = origin + originSpan;
+                    let remaining: number = 0;
+                    let visibleSpan: number = 0;
+                    for (let index: number = slot; index < layerColumns.length; index += 1) {
+                        const columnIndex: number = start + index;
+                        if (columnIndex >= originEnd) break;
+                        remaining += layerColumns[index]?.width ?? 0;
+                        visibleSpan += 1;
+                    }
+                    spans.push({ span: Math.max(1, visibleSpan), covered: false });
+                    widths.push(remaining);
+                    offsets.push(leafOffset);
+                    continue;
+                }
+                spans.push({ span: 1, covered: true });
+                widths.push(0);
+                offsets.push(leafOffset);
+                continue;
+            }
+            let clipped: number = 0;
+            let visibleSpan: number = 0;
+            for (let index: number = 0; index < cell.span && slot + index < layerColumns.length; index += 1) {
+                clipped += layerColumns[slot + index]?.width ?? 0;
+                visibleSpan += 1;
+            }
+            spans.push({ span: Math.max(1, visibleSpan), covered: false });
+            widths.push(clipped);
+            offsets.push(leafOffset);
+        }
+        return { spans, widths, offsets };
+    }
+
+    function getLayerSpanLayout(viewport: ViewportData<T>, rowData: unknown, rowIndex: number, layer: PoolLayer<T>): RowSpanLayout | null {
+        const rowSpans: RowSpanLayouts = getCachedRowSpans(viewport, getLeafData(rowData) as T, rowIndex);
+        const isLeftLayer: boolean = layer === layers.left;
+        const isRightLayer: boolean = layer === layers.right;
+        const fullLayout: RowSpanLayout | null = isLeftLayer ? rowSpans.left : isRightLayer ? rowSpans.right : rowSpans.central;
+        return sliceSpanLayoutForLayer(viewport, layer.columns, !isLeftLayer && !isRightLayer, fullLayout);
+    }
+
     function cssPropertyName(property: string): string {
         return property.replace(/[A-Z]/g, (character: string) => `-${character.toLowerCase()}`);
+    }
+
+    const UNITLESS_STYLE_PROPERTIES: ReadonlySet<string> = new Set([
+        "animationIterationCount",
+        "aspectRatio",
+        "borderImageOutset",
+        "borderImageSlice",
+        "borderImageWidth",
+        "boxFlex",
+        "boxFlexGroup",
+        "boxOrdinalGroup",
+        "columnCount",
+        "columns",
+        "flex",
+        "flexGrow",
+        "flexPositive",
+        "flexShrink",
+        "flexNegative",
+        "flexOrder",
+        "fontWeight",
+        "gridArea",
+        "gridColumn",
+        "gridColumnEnd",
+        "gridColumnSpan",
+        "gridColumnStart",
+        "gridRow",
+        "gridRowEnd",
+        "gridRowSpan",
+        "gridRowStart",
+        "lineClamp",
+        "lineHeight",
+        "opacity",
+        "order",
+        "orphans",
+        "scale",
+        "tabSize",
+        "widows",
+        "zIndex",
+        "zoom",
+        "fillOpacity",
+        "floodOpacity",
+        "stopOpacity",
+        "strokeDasharray",
+        "strokeDashoffset",
+        "strokeMiterlimit",
+        "strokeOpacity",
+        "strokeWidth",
+    ]);
+
+    function cssStyleValue(property: string, value: string | number): string {
+        if (typeof value === "string" || value === 0 || property.startsWith("--")) return String(value);
+        const unprefixedProperty: string = property.replace(/^(Webkit|Moz|ms|O)(?=[A-Z])/, "");
+        const normalizedProperty: string = unprefixedProperty.length > 0
+            ? unprefixedProperty[0]!.toLowerCase() + unprefixedProperty.slice(1)
+            : property;
+        return UNITLESS_STYLE_PROPERTIES.has(property) || UNITLESS_STYLE_PROPERTIES.has(normalizedProperty) ? String(value) : `${value}px`;
+    }
+
+    function styleObjectToCssText(styleObject: object, omitHeight: boolean): string {
+        const declarations: string[] = [];
+        for (const [property, value] of Object.entries(styleObject)) {
+            if ((typeof value !== "string" && typeof value !== "number") || (omitHeight && property === "height")) continue;
+            declarations.push(`${cssPropertyName(property)}: ${cssStyleValue(property, value)};`);
+        }
+        return declarations.join(" ");
     }
 
     function applyStyles(element: HTMLElement, styles: RowStyle | undefined): string[] {
@@ -1144,6 +1400,8 @@
                 },
                 bindRow: (host: object, row: PooledRow<unknown>): void => {
                     const element: HTMLDivElement = host as HTMLDivElement;
+                    const viewportData: ViewportData<T> | null = layer.viewportData;
+                    if (!viewportData) return;
                     boundRows.set(host, row);
                     element.dataset.rowIndex = String(row.index);
                     updateRowClasses(element, row);
@@ -1159,6 +1417,7 @@
                     appliedRowStyleKeys.set(host, applyStyles(element, rowStyle));
 
                     const columns = layer.columns;
+                    const spanLayout: RowSpanLayout | null = getLayerSpanLayout(viewportData, row.data, row.index, layer);
                     let cells: PooledCell<T>[] | undefined = pooledCellsByRow.get(host);
                     if (!cells) {
                         cells = [];
@@ -1183,10 +1442,22 @@
                         cell.setAttribute("role", "cell");
                         cell.dataset.columnId = layout.column.id;
                         cell.className = "";
-                        cell.style.left = `${layout.offset - layer.originX}px`;
                         cell.style.position = "absolute";
                         cell.style.top = "0";
-                        cell.style.width = `${layout.width}px`;
+                        const covered: boolean = spanLayout?.spans[index]?.covered ?? false;
+                        if (covered) {
+                            pooledCell.snippet?.dispose();
+                            pooledCell.snippet = null;
+                            pooledCell.groupSnippet?.dispose();
+                            pooledCell.groupSnippet = null;
+                            pooledCell.content.replaceChildren();
+                            cell.style.left = `${OFFSCREEN_X}px`;
+                            cell.style.width = "0px";
+                            cell.style.padding = "";
+                            continue;
+                        }
+                        cell.style.left = `${(spanLayout?.offsets[index] ?? layout.offset) - layer.originX}px`;
+                        cell.style.width = `${spanLayout?.widths[index] ?? layout.width}px`;
                         cell.style.justifyContent =
                             layout.column.align === "center"
                                 ? "center"
@@ -1456,6 +1727,7 @@
                         : "";
             headerMain.style.minWidth = "0";
             headerMain.style.overflow = "hidden";
+            headerMain.style.whiteSpace = "nowrap";
             if (isSnippet<ColumnDef<T>>(label)) {
                 headerSnippetMounts.push(mountSnippet(headerMain, label, column));
             } else if (column.headerRenderer) {
@@ -1466,6 +1738,7 @@
                 labelElement.style.flex = "1 1 auto";
                 labelElement.style.minWidth = "0";
                 labelElement.style.textAlign = column.headerAlign ?? column.align ?? "left";
+                labelElement.style.whiteSpace = "nowrap";
                 setContent(labelElement, label);
                 headerMain.appendChild(labelElement);
             }
@@ -1705,6 +1978,7 @@
             layer.pool = null;
         }
         layer.rowsLayer?.replaceChildren();
+        layer.viewportData = null;
         layer.revision = -1;
         layer.data = null;
         layer.columnsKey = "";
@@ -1719,6 +1993,7 @@
         synchronous: boolean,
     ): void {
         if (!layer.rowsLayer) return;
+        layer.viewportData = viewportData;
         if (layer.columns.length === 0) {
             destroyPoolLayer(layer);
             return;
@@ -1762,12 +2037,15 @@
                 const row: PooledRow<unknown> | undefined = boundRows.get(host);
                 if (!row) continue;
                 updateRowClasses(host as HTMLElement, row);
+                const viewportData: ViewportData<T> | null = layer.viewportData;
+                const spanLayout: RowSpanLayout | null = viewportData ? getLayerSpanLayout(viewportData, row.data, row.index, layer) : null;
                 const cells: PooledCell<T>[] | undefined = pooledCellsByRow.get(host);
                 if (!cells) continue;
                 for (let index: number = 0; index < layer.columns.length; index += 1) {
                     const layout = layer.columns[index];
                     const pooledCell: PooledCell<T> | undefined = cells[index];
                     if (!layout || !pooledCell || (columnIds && !columnIds.has(layout.column.id))) continue;
+                    if (spanLayout?.spans[index]?.covered) continue;
                     renderPooledCellContent(pooledCell, row, layout.column);
                 }
             }
@@ -1804,6 +2082,13 @@
         currentScrollTop = scrollTop;
 
         const viewportData: ViewportData<T> = grid.getViewportData();
+        if (sizingMode === "auto") {
+            horizontalViewport.style.height = `${viewportData.totalHeight + headerHeight}px`;
+            horizontalViewport.style.minHeight = `${headerHeight + minHeight * state.rowHeight}px`;
+        } else {
+            horizontalViewport.style.height = "100%";
+            horizontalViewport.style.minHeight = "";
+        }
         const data: unknown[] = grid.getRows();
         const leftWidth: number = viewportData.pinnedLeftColumns.reduce((sum, item) => sum + item.width, 0);
         const rightWidth: number = viewportData.pinnedRightColumns.reduce((sum, item) => sum + item.width, 0);
@@ -1955,6 +2240,89 @@
         style;
         className;
         if (mounted) synchronizeCssScale();
+    });
+
+    $effect(() => {
+        const currentMode: GridSizingMode = sizingMode;
+        const currentHeight: number | string | undefined = height;
+        const currentStyle: SvelteGridStyle = style;
+        const isMounted: boolean = mounted;
+        if (currentMode === "fixed" && currentHeight === undefined) {
+            throw new Error('OmniGrid requires the "height" prop when sizingMode is "fixed".');
+        }
+        if (!isMounted || currentMode !== "fill") {
+            fillHeight = null;
+            return;
+        }
+
+        const styleObjectHeight: string | number | undefined = typeof currentStyle === "string" ? undefined : currentStyle.height;
+        if (styleObjectHeight !== undefined) {
+            fillHeight = null;
+            return;
+        }
+        if (typeof currentStyle === "string") {
+            const styleProbe: HTMLDivElement = document.createElement("div");
+            styleProbe.style.cssText = currentStyle;
+            if (styleProbe.style.height.trim() !== "") {
+                fillHeight = null;
+                return;
+            }
+        }
+
+        const parent: HTMLElement | null = rootElement?.parentElement ?? null;
+        if (!parent) {
+            fillHeight = FILL_ZERO_HEIGHT_FALLBACK;
+            return;
+        }
+
+        const updateFillHeight = (observed: boolean): void => {
+            const parentStyles: CSSStyleDeclaration = getComputedStyle(parent);
+            const paddingTop: number = Number.parseFloat(parentStyles.paddingTop) || 0;
+            const paddingBottom: number = Number.parseFloat(parentStyles.paddingBottom) || 0;
+            const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
+            const parentHeight: number = parent.clientHeight;
+            const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
+            const flexContainer: HTMLElement | null = parent.parentElement;
+            const flexContainerStyles: CSSStyleDeclaration | null = flexContainer ? getComputedStyle(flexContainer) : null;
+            const parentHasBoundedFlexHeight: boolean =
+                flexContainer !== null &&
+                flexContainerStyles !== null &&
+                hasBoundedFlexHeight(
+                    Number.parseFloat(parentStyles.flexGrow) || 0,
+                    flexContainerStyles.display,
+                    flexContainerStyles.flexDirection,
+                    hasExplicitFillParentHeight(flexContainer),
+                    Number.parseFloat(flexContainerStyles.minHeight) || 0,
+                    parentStyles.alignSelf,
+                    flexContainerStyles.alignItems,
+                );
+            const parentHasDefinedHeight: boolean = hasExplicitFillParentHeight(parent) || parentHasBoundedFlexHeight;
+            const isBounded: boolean = observed
+                ? hasBoundedFillParentHeight(parentHasDefinedHeight, parent.style.height, parentMinHeight, parentHeight)
+                : parentHasDefinedHeight && (parentHeight > 0 || parentMinHeight > 0);
+            fillHeight = isBounded && parentContentHeight > 0 ? parentContentHeight : FILL_ZERO_HEIGHT_FALLBACK;
+        };
+
+        const parentObserver: ResizeObserver = new ResizeObserver(() => updateFillHeight(true));
+
+        updateFillHeight(false);
+        parentObserver.observe(parent, { box: "content-box" });
+        return () => parentObserver.disconnect();
+    });
+
+    $effect(() => {
+        const currentMode: GridSizingMode = sizingMode;
+        const currentHeight: number | string | undefined = height;
+        const currentMinHeight: number = minHeight;
+        const currentStyle: SvelteGridStyle = style;
+        const isMounted: boolean = mounted;
+        if (isMounted) {
+            currentMode;
+            currentHeight;
+            currentMinHeight;
+            currentStyle;
+            measureViewport();
+        }
     });
 
     onMount(() => {
@@ -2463,7 +2831,7 @@
 </script>
 
 <div bind:this={rootElement} class="omnigrid-root omnigrid-adapter-svelte {className}" style={rootStyle}>
-    <div class="omnigrid-layout" style="height: 100%; min-height: 0; position: relative;">
+    <div class="omnigrid-layout" style={layoutStyle}>
         <div bind:this={topSlot} class="omnigrid-slot omnigrid-slot-top" style="display: none;"></div>
         <div class="omnigrid-layout-body" style="min-height: 0;">
             <div bind:this={leftSlot} class="omnigrid-slot omnigrid-slot-left" style="display: none;"></div>

@@ -214,21 +214,66 @@ export type SvelteGridOptions<T> = Omit<
 };
 
 /**
- * Props accepted by the Svelte 5 grid component.
+ * Sizing behavior accepted by the Svelte grid component.
  *
  * @api
  */
-export interface OmniGridProps<T> {
-    /** Grid options. Changed references are synchronized to the existing core instance. @api */
-    options: Omit<SvelteGridOptions<T>, "onGridReady">;
-    /** Component height in pixels or a CSS length. @default 400 @api */
-    height?: number | string;
+export type GridSizingMode = "fixed" | "fill" | "auto";
+
+/**
+ * Inline styles accepted by the Svelte grid. Object styles match React's
+ * camelCase CSS property format; CSS strings remain supported for compatibility.
+ *
+ * @api
+ */
+type SvelteCSSStyleObject = {
+    [Property in keyof CSSStyleDeclaration as CSSStyleDeclaration[Property] extends string ? Property : never]?: string | number | undefined;
+} & {
+    [Property in `--${string}`]?: string | number | undefined;
+};
+
+export type SvelteGridStyle = string | SvelteCSSStyleObject;
+
+type OmniGridPropsBase<T> = Omit<SvelteGridOptions<T>, "onGridReady"> & {
+    /** Legacy options object. Direct grid-option props take precedence when both are supplied. @api */
+    options?: Omit<SvelteGridOptions<T>, "onGridReady">;
     /** Additional class on the grid root. @api */
     className?: string;
     /** Accessible name of the grid. @default "Data grid" @api */
     ariaLabel?: string;
-    /** Additional CSS declarations for the grid root. @api */
-    style?: string;
+    /** Additional inline styles; object values use React-compatible CSS property names. @api */
+    style?: SvelteGridStyle;
+    /** Container border radius in px, scoped to this grid instance. @default 0 @api */
+    borderRadius?: number;
+    /** Minimum body height in rows when `sizingMode` is `auto`. @default 3 @api */
+    minHeight?: number;
     /** Called after the grid DOM is mounted and measured. @api */
     onGridReady?: (grid: Grid<T>) => void;
 }
+
+/**
+ * Props accepted by the Svelte 5 grid component.
+ *
+ * @api
+ */
+export type OmniGridProps<T> = OmniGridPropsBase<T> &
+    (
+        | {
+              /** Controls whether the component uses a fixed, parent-filling, or content-driven height. @default "fill" @api */
+              sizingMode: "fixed";
+              /** Required when `sizingMode` is `fixed`; pixels or a CSS length. @api */
+              height: number | string;
+          }
+        | {
+              /** Controls whether the component uses a fixed, parent-filling, or content-driven height. @default "fill" @api */
+              sizingMode: "fill" | "auto";
+              /** Height is not used by fill and auto modes. @api */
+              height?: never;
+          }
+        | {
+              /** Infers `fixed` when `height` is provided, otherwise `fill`. @api */
+              sizingMode?: undefined;
+              /** Providing a height without `sizingMode` selects fixed sizing. @api */
+              height?: number | string;
+          }
+    );
