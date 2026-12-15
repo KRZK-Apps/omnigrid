@@ -521,6 +521,8 @@ export class PaginationPlugin<T> implements GridPlugin<T> {
         return {
             id: "navigation-group",
             type: "group",
+            direction: "row",
+            gap: "var(--omnigrid-control-gap, 8px)",
             children: navChildren,
         };
     }
