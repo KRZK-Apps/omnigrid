@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/pagination-plugin",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "description": "Headless pagination plugin for OmniGrid. Mounts a pager into the bottom slot.",
     "keywords": [
         "omnigrid",
@@ -38,5 +38,9 @@
     },
     "dependencies": {
         "@omnigrid/core": "^0.1.0"
+    },
+    "devDependencies": {
+        "typescript": "^7.0.2",
+        "vitest": "^5.1.2"
     }
 }

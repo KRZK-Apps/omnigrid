@@ -13,6 +13,11 @@ on:
                     - quick-filter
                     - selection
                     - resize
+                    - grouping
+                    - aggregation
+                    - column-reorder
+                    - sorting
+                    - pagination
             tag:
                 description: "npm dist-tag (for example: latest, next)"
                 type: string
@@ -157,6 +162,166 @@ jobs:
 
             - name: Publish resize plugin
               working-directory: plugins/base/resize
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-grouping:
+        if: ${{ inputs.package == 'grouping' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install grouping plugin dependencies
+              working-directory: plugins/base/grouping
+              run: npm install
+
+            - name: Test grouping plugin
+              working-directory: plugins/base/grouping
+              run: npm test
+
+            - name: Build grouping plugin
+              working-directory: plugins/base/grouping
+              run: npm run build
+
+            - name: Publish grouping plugin
+              working-directory: plugins/base/grouping
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-aggregation:
+        if: ${{ inputs.package == 'aggregation' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install aggregation plugin dependencies
+              working-directory: plugins/base/aggregation
+              run: npm install
+
+            - name: Test aggregation plugin
+              working-directory: plugins/base/aggregation
+              run: npm test
+
+            - name: Build aggregation plugin
+              working-directory: plugins/base/aggregation
+              run: npm run build
+
+            - name: Publish aggregation plugin
+              working-directory: plugins/base/aggregation
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-column-reorder:
+        if: ${{ inputs.package == 'column-reorder' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install column-reorder plugin dependencies
+              working-directory: plugins/base/column-reorder
+              run: npm install
+
+            - name: Test column-reorder plugin
+              working-directory: plugins/base/column-reorder
+              run: npm test
+
+            - name: Build column-reorder plugin
+              working-directory: plugins/base/column-reorder
+              run: npm run build
+
+            - name: Publish column-reorder plugin
+              working-directory: plugins/base/column-reorder
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-sorting:
+        if: ${{ inputs.package == 'sorting' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install sorting plugin dependencies
+              working-directory: plugins/base/sorting
+              run: npm install
+
+            - name: Test sorting plugin
+              working-directory: plugins/base/sorting
+              run: npm test
+
+            - name: Build sorting plugin
+              working-directory: plugins/base/sorting
+              run: npm run build
+
+            - name: Publish sorting plugin
+              working-directory: plugins/base/sorting
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-pagination:
+        if: ${{ inputs.package == 'pagination' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install pagination plugin dependencies
+              working-directory: plugins/base/pagination
+              run: npm install
+
+            - name: Test pagination plugin
+              working-directory: plugins/base/pagination
+              run: npm test
+
+            - name: Build pagination plugin
+              working-directory: plugins/base/pagination
+              run: npm run build
+
+            - name: Publish pagination plugin
+              working-directory: plugins/base/pagination
               env:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"
