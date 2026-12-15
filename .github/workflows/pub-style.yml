@@ -10,6 +10,8 @@ on:
                 default: style
                 options:
                     - style
+                    - default-theme
+                    - mint-theme
             tag:
                 description: "npm dist-tag (for example: latest, next)"
                 type: string
@@ -37,6 +39,54 @@ jobs:
 
             - name: Publish style
               working-directory: style
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-default-theme:
+        if: ${{ inputs.package == 'default-theme' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Build default theme
+              working-directory: themes/default
+              run: npm run build
+
+            - name: Publish default theme
+              working-directory: themes/default
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-mint-theme:
+        if: ${{ inputs.package == 'mint-theme' && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Build mint theme
+              working-directory: themes/mint
+              run: npm run build
+
+            - name: Publish mint theme
+              working-directory: themes/mint
               env:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"
