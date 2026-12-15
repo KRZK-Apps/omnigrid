@@ -1019,20 +1019,29 @@
         return node !== null;
     }
 
-    function syncSlot(slot: Exclude<SlotName, "down">, target: HTMLDivElement, headerHeight: number, scrollbarWidth: number): void {
+    function syncSlot(
+        slot: Exclude<SlotName, "down">,
+        target: HTMLDivElement,
+        headerHeight: number,
+        scrollbarWidth: number,
+        horizontalScrollbarHeight: number,
+    ): void {
         const mounts: SlotMount<T>[] = grid.getSlotMounts(slot);
         target.replaceChildren();
         target.className = `omnigrid-slot omnigrid-slot-${slot}`;
         if (slot === "bodyTop") {
             target.style.top = `${headerHeight}px`;
             target.style.right = `${scrollbarWidth}px`;
+            target.style.zIndex = "5";
         } else if (slot === "bodyBottom") {
-            target.style.bottom = "0";
+            target.style.bottom = `${horizontalScrollbarHeight}px`;
             target.style.right = `${scrollbarWidth}px`;
+            target.style.zIndex = "5";
         } else {
             target.style.removeProperty("top");
             target.style.removeProperty("right");
             target.style.removeProperty("bottom");
+            target.style.removeProperty("z-index");
         }
 
         const context: SlotRenderContext<T> = { api: grid, state: grid.getState(), slot };
@@ -1068,6 +1077,10 @@
 
         const overlay: OverlayState = grid.getState().overlay;
         const scrollbarWidth: number = overlay.type !== null ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
+        const horizontalScrollbarHeight: number = Math.max(
+            0,
+            horizontalViewport.offsetHeight - horizontalViewport.clientHeight - horizontalViewport.clientTop * 2,
+        );
         const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
         const targets: Array<{ slot: Exclude<SlotName, "down">; element: HTMLDivElement }> = [
             { slot: "top", element: topSlot },
@@ -1077,7 +1090,7 @@
             { slot: "bodyBottom", element: bodyBottomSlot },
             { slot: "bottom", element: bottomSlot },
         ];
-        for (const entry of targets) syncSlot(entry.slot, entry.element, headerHeight, scrollbarWidth);
+        for (const entry of targets) syncSlot(entry.slot, entry.element, headerHeight, scrollbarWidth, horizontalScrollbarHeight);
 
         if (activeControlId) {
             const controls: HTMLElement[] = targets.flatMap((entry) => Array.from(entry.element.querySelectorAll<HTMLElement>("[data-omnigrid-control-id]")));
@@ -2081,6 +2094,7 @@
         currentScrollTop = scrollTop;
 
         const viewportData: ViewportData<T> = grid.getViewportData();
+        const verticalScrollportHeight: number = sizingMode === "auto" ? viewportData.totalHeight : height;
         if (sizingMode === "auto") {
             horizontalViewport.style.height = `${viewportData.totalHeight + headerHeight}px`;
             horizontalViewport.style.minHeight = `${headerHeight + minHeight * state.rowHeight}px`;
@@ -2142,7 +2156,7 @@
         rightRowsLayer.style.width = `${rightWidth}px`;
         verticalSpacer.style.height = `${viewportData.totalHeight}px`;
         verticalViewport.style.top = `${headerHeight}px`;
-        verticalViewport.style.height = rowHeight;
+        verticalViewport.style.height = `${verticalScrollportHeight}px`;
         headerViewport.style.height = `${headerHeight}px`;
         headerViewport.style.width = `${contentWidth + scrollbarWidth}px`;
 
@@ -2221,6 +2235,13 @@
             syncSlots();
             refreshPopup?.();
         }
+    });
+
+    $effect(() => {
+        return grid.on("scrollTo", (position) => {
+            verticalViewport.scrollTop = position.scrollTop;
+            horizontalViewport.scrollLeft = position.scrollLeft;
+        });
     });
 
     $effect(() => {
