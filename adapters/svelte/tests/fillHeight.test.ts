@@ -1,6 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import { hasBoundedFillParentHeight, hasBoundedFlexHeight } from "../src/fillHeight.js";
+import { hasBoundedFillHeight, hasBoundedFillParentHeight, hasBoundedFlexHeight } from "../src/fillHeight.js";
+
+describe("hasBoundedFillHeight", () => {
+    it("finds a bounded height through nested growing flex containers", () => {
+        const boundedRoot: HTMLDivElement = document.createElement("div");
+        boundedRoot.style.display = "flex";
+        boundedRoot.style.flexDirection = "column";
+        boundedRoot.style.height = "600px";
+
+        const intermediate: HTMLDivElement = document.createElement("div");
+        intermediate.style.display = "flex";
+        intermediate.style.flexDirection = "column";
+        intermediate.style.flexGrow = "1";
+
+        const parent: HTMLDivElement = document.createElement("div");
+        parent.style.flexGrow = "1";
+        boundedRoot.append(intermediate);
+        intermediate.append(parent);
+        document.body.append(boundedRoot);
+
+        try {
+            expect(hasBoundedFillHeight(parent)).toBe(true);
+        } finally {
+            boundedRoot.remove();
+        }
+    });
+
+    it("does not treat content-driven flex containers as height constraints", () => {
+        const contentDrivenRoot: HTMLDivElement = document.createElement("div");
+        contentDrivenRoot.style.display = "flex";
+        contentDrivenRoot.style.flexDirection = "column";
+
+        const intermediate: HTMLDivElement = document.createElement("div");
+        intermediate.style.display = "flex";
+        intermediate.style.flexDirection = "column";
+        intermediate.style.flexGrow = "1";
+
+        const parent: HTMLDivElement = document.createElement("div");
+        parent.style.flexGrow = "1";
+        contentDrivenRoot.append(intermediate);
+        intermediate.append(parent);
+        document.body.append(contentDrivenRoot);
+
+        try {
+            expect(hasBoundedFillHeight(parent)).toBe(false);
+        } finally {
+            contentDrivenRoot.remove();
+        }
+    });
+});
 
 describe("hasBoundedFillParentHeight", () => {
     it("does not treat a content-driven computed height as a constraint", () => {

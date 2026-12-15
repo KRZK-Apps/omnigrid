@@ -40,6 +40,26 @@ export function hasExplicitFillParentHeight(element: HTMLElement): boolean {
     return false;
 }
 
+/** Returns whether an element receives a bounded height through its flex ancestors. */
+export function hasBoundedFillHeight(element: HTMLElement): boolean {
+    if (hasExplicitFillParentHeight(element)) return true;
+
+    const flexContainer: HTMLElement | null = element.parentElement;
+    if (!flexContainer) return false;
+
+    const itemStyles: CSSStyleDeclaration = getComputedStyle(element);
+    const flexContainerStyles: CSSStyleDeclaration = getComputedStyle(flexContainer);
+    return hasBoundedFlexHeight(
+        Number.parseFloat(itemStyles.flexGrow) || 0,
+        flexContainerStyles.display,
+        flexContainerStyles.flexDirection,
+        hasBoundedFillHeight(flexContainer),
+        Number.parseFloat(flexContainerStyles.minHeight) || 0,
+        itemStyles.alignSelf,
+        flexContainerStyles.alignItems,
+    );
+}
+
 /** Returns whether the measured parent height has a CSS constraint rather than being content-driven. */
 export function hasBoundedFillParentHeight(
     parentHeightWasDefined: boolean,

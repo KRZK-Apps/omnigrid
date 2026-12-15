@@ -10,13 +10,15 @@ interface Row {
     name: string;
 }
 
-function installViewportMeasurements(): () => void {
+function installViewportMeasurements(horizontalClientWidth: number = 640, horizontalRectWidth: number = 640): () => void {
     const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
     const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    const originalOffsetWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const originalGetBoundingClientRect: typeof HTMLElement.prototype.getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
     Object.defineProperty(HTMLElement.prototype, "clientWidth", {
         configurable: true,
         get(this: HTMLElement): number {
-            if (this.matches(".omnigrid-horizontal-viewport")) return 640;
+            if (this.matches(".omnigrid-horizontal-viewport")) return horizontalClientWidth;
             if (this.matches(".omnigrid-vertical-scrollport")) return 16;
             return 0;
         },
@@ -30,6 +32,20 @@ function installViewportMeasurements(): () => void {
             return 0;
         },
     });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        configurable: true,
+        get(this: HTMLElement): number {
+            if (this.matches(".omnigrid-horizontal-viewport")) return horizontalClientWidth;
+            if (this.matches(".omnigrid-vertical-scrollport")) return 16;
+            return 0;
+        },
+    });
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+        if (this.matches(".omnigrid-horizontal-viewport")) {
+            return DOMRect.fromRect({ width: horizontalRectWidth, height: 360 });
+        }
+        return originalGetBoundingClientRect.call(this);
+    };
 
     return (): void => {
         if (originalClientWidth) {
@@ -42,6 +58,12 @@ function installViewportMeasurements(): () => void {
         } else {
             delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
         }
+        if (originalOffsetWidth) {
+            Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalOffsetWidth);
+        } else {
+            delete (HTMLElement.prototype as { offsetWidth?: number }).offsetWidth;
+        }
+        HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
     };
 }
 
@@ -163,6 +185,35 @@ describe("OmniGrid sizing", () => {
             expect(target.querySelector<HTMLElement>(".omnigrid-root")?.style.height).toBe("");
             expect(viewport.style.height).toBe(`${viewportData.totalHeight + headerHeight}px`);
             expect(viewport.style.minHeight).toBe(`${headerHeight + 5 * grid.getState().rowHeight}px`);
+        } finally {
+            await unmount(component);
+            restoreViewportMeasurements();
+        }
+    });
+
+    it("preserves fractional viewport width when measuring the grid", async () => {
+        const restoreViewportMeasurements: () => void = installViewportMeasurements(640, 639.6);
+        const target: HTMLDivElement = document.createElement("div");
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: createOptions(),
+                sizingMode: "auto",
+                onGridReady: (grid: Grid<Row>): void => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const grid: Grid<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid instance was not exposed by the component");
+                })();
+            expect(grid.getState().viewport.width).toBeCloseTo(639.6, 5);
         } finally {
             await unmount(component);
             restoreViewportMeasurements();

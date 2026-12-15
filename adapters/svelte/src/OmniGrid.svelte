@@ -41,7 +41,7 @@
     } from "@omnigrid/core";
     import type { Component, Snippet } from "svelte";
     import SnippetRenderer from "./SnippetRenderer.svelte";
-    import { hasBoundedFillParentHeight, hasBoundedFlexHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
+    import { hasBoundedFillHeight, hasBoundedFillParentHeight } from "./fillHeight.js";
     import { computeGroupSegments } from "./groupHeader.js";
     import type {
         SvelteCellTooltipParams,
@@ -2064,6 +2064,11 @@
         }
     }
 
+    function measureHorizontalViewportWidth(scrollbarWidth: number): number {
+        const fractionalWidthOffset: number = horizontalViewport.getBoundingClientRect().width - horizontalViewport.offsetWidth;
+        return Math.max(0, horizontalViewport.clientWidth + fractionalWidthOffset - scrollbarWidth);
+    }
+
     function syncPool(synchronous: boolean = false): void {
         if (
             !mounted ||
@@ -2084,7 +2089,7 @@
         verticalViewport.style.overflowY = hasOverlay ? "hidden" : "auto";
         horizontalViewport.style.overflowX = hasOverlay && state.overlay.blockScroll ? "hidden" : "auto";
         const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
-        const width: number = Math.max(0, horizontalViewport.clientWidth - scrollbarWidth);
+        const width: number = measureHorizontalViewportWidth(scrollbarWidth);
         const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
         const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
         const scrollTop: number = verticalViewport.scrollTop;
@@ -2190,7 +2195,7 @@
         const hasOverlay: boolean = state.overlay.type !== null;
         verticalViewport.style.display = hasOverlay ? "none" : "block";
         const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
-        const width: number = Math.max(0, horizontalViewport.clientWidth - scrollbarWidth);
+        const width: number = measureHorizontalViewportWidth(scrollbarWidth);
         const headerHeight: number = state.headerRowHeight * (grid.getViewportData().headerRowCount + 1);
         const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
         grid.setViewport({ width, height });
@@ -2302,21 +2307,7 @@
             const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
             const parentHeight: number = parent.clientHeight;
             const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
-            const flexContainer: HTMLElement | null = parent.parentElement;
-            const flexContainerStyles: CSSStyleDeclaration | null = flexContainer ? getComputedStyle(flexContainer) : null;
-            const parentHasBoundedFlexHeight: boolean =
-                flexContainer !== null &&
-                flexContainerStyles !== null &&
-                hasBoundedFlexHeight(
-                    Number.parseFloat(parentStyles.flexGrow) || 0,
-                    flexContainerStyles.display,
-                    flexContainerStyles.flexDirection,
-                    hasExplicitFillParentHeight(flexContainer),
-                    Number.parseFloat(flexContainerStyles.minHeight) || 0,
-                    parentStyles.alignSelf,
-                    flexContainerStyles.alignItems,
-                );
-            const parentHasDefinedHeight: boolean = hasExplicitFillParentHeight(parent) || parentHasBoundedFlexHeight;
+            const parentHasDefinedHeight: boolean = hasBoundedFillHeight(parent);
             const isBounded: boolean = observed
                 ? hasBoundedFillParentHeight(parentHasDefinedHeight, parent.style.height, parentMinHeight, parentHeight)
                 : parentHasDefinedHeight && (parentHeight > 0 || parentMinHeight > 0);
