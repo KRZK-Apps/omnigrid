@@ -1,4 +1,4 @@
-import type { ColumnDef, ColumnDropPosition, GridApi, GridPlugin } from "@omnigrid/core";
+import type { ColumnDef, ColumnDropPosition, ColumnLeafDef, GridApi, GridPlugin } from "@omnigrid/core";
 import { flattenColumns, isColumnGroup } from "@omnigrid/core";
 
 /** Configuration for the column-reordering plugin. @api */
@@ -90,9 +90,12 @@ function getTrailingGroupId<T>(
     targetColumnId: string,
     position: ColumnDropPosition,
 ): string | undefined {
-    if (position !== "after" || flattenColumns(columns).at(-1)?.id !== targetColumnId) return undefined;
+    if (position !== "after") return undefined;
 
-    const lastColumn: ColumnDef<T> | undefined = columns.at(-1);
+    const flattenedColumns: ColumnLeafDef<T>[] = flattenColumns(columns);
+    if (flattenedColumns[flattenedColumns.length - 1]?.id !== targetColumnId) return undefined;
+
+    const lastColumn: ColumnDef<T> | undefined = columns[columns.length - 1];
     return lastColumn && isColumnGroup(lastColumn) ? lastColumn.id : undefined;
 }
 
