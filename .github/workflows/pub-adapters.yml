@@ -19,7 +19,7 @@ on:
 
 jobs:
     publish-react:
-        if: ${{ inputs.package == 'react' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'react' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -61,7 +61,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-svelte:
-        if: ${{ inputs.package == 'svelte' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'svelte' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read

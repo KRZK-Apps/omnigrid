@@ -26,7 +26,7 @@ on:
 
 jobs:
     publish-column-filter:
-        if: ${{ inputs.package == 'column-filter' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'column-filter' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -59,7 +59,7 @@ jobs:
 
 
     publish-quick-filter:
-        if: ${{ inputs.package == 'quick-filter' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'quick-filter' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -103,7 +103,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-selection:
-        if: ${{ inputs.package == 'selection' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'selection' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -135,7 +135,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-resize:
-        if: ${{ inputs.package == 'resize' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'resize' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -167,7 +167,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-grouping:
-        if: ${{ inputs.package == 'grouping' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'grouping' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -199,7 +199,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-aggregation:
-        if: ${{ inputs.package == 'aggregation' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'aggregation' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -231,7 +231,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-column-reorder:
-        if: ${{ inputs.package == 'column-reorder' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'column-reorder' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -263,7 +263,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-sorting:
-        if: ${{ inputs.package == 'sorting' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'sorting' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -295,7 +295,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-pagination:
-        if: ${{ inputs.package == 'pagination' && github.ref_type == 'tag' }}
+        if: ${{ inputs.package == 'pagination' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
