@@ -20,7 +20,7 @@ on:
 
 jobs:
     publish-style:
-        if: ${{ inputs.package == 'style' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'style' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -44,7 +44,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-default-theme:
-        if: ${{ inputs.package == 'default-theme' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'default-theme' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -68,7 +68,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-mint-theme:
-        if: ${{ inputs.package == 'mint-theme' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'mint-theme' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read

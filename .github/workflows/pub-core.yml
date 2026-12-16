@@ -20,7 +20,7 @@ on:
 
 jobs:
     publish-core:
-        if: ${{ inputs.package == 'core' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'core' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -52,7 +52,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-react:
-        if: ${{ inputs.package == 'react' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'react' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -94,7 +94,7 @@ jobs:
               run: npm publish --access public --provenance --tag "$NPM_TAG"
 
     publish-style:
-        if: ${{ inputs.package == 'style' && github.ref == 'refs/heads/main' }}
+        if: ${{ inputs.package == 'style' && github.ref_type == 'tag' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
