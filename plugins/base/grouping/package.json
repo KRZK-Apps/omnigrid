@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/grouping-plugin",
-    "version": "0.1.5",
+    "version": "0.2.0",
     "description": "Headless row grouping plugin for OmniGrid",
     "keywords": [
         "omnigrid",
@@ -37,7 +37,7 @@
         "prepublishOnly": "npm run build"
     },
     "dependencies": {
-        "@omnigrid/core": "^0.1.0"
+        "@omnigrid/core": "^0.2.0"
     },
     "devDependencies": {
         "typescript": "^7.0.2",

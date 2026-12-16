@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/react",
-    "version": "0.1.47",
+    "version": "0.2.0",
     "description": "Fast, lightweight React data grid (100k+ rows) with 2D virtualization, grouping, sorting. Free & budget-friendly AG Grid alternative",
     "keywords": [
         "omnigrid",
@@ -53,13 +53,13 @@
         "prepublishOnly": "npm run build"
     },
     "dependencies": {
-        "@omnigrid/core": "^0.1.0",
-        "@omnigrid/default-theme": "^0.1.0",
-        "@omnigrid/style": "^0.1.0"
+        "@omnigrid/core": "^0.2.0",
+        "@omnigrid/default-theme": "^0.2.0",
+        "@omnigrid/style": "^0.2.0"
     },
     "devDependencies": {
-        "@omnigrid/column-filter-plugin": "^0.1.5",
-        "@omnigrid/quick-filter-plugin": "^0.1.0",
+        "@omnigrid/column-filter-plugin": "^0.2.0",
+        "@omnigrid/quick-filter-plugin": "^0.2.0",
         "@types/react": "^19.0.0",
         "@types/react-dom": "^19.0.0",
         "typescript": "^5.9.3",

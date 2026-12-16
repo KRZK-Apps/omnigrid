@@ -448,6 +448,7 @@ function createInputControl(descriptor: Extract<UIControlDescriptor, { type: "te
     input.value = descriptor.value;
     input.placeholder = descriptor.placeholder ?? "";
     input.disabled = descriptor.disabled ?? false;
+    if ("width" in descriptor && typeof descriptor.width === "string") input.style.width = descriptor.width;
     input.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder ?? descriptor.id);
     if (descriptor.type === "text" && descriptor.maxLength !== undefined) input.maxLength = descriptor.maxLength;
     if (descriptor.type === "number") {

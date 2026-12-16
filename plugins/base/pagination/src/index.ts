@@ -468,6 +468,7 @@ export class PaginationPlugin<T> implements GridPlugin<T> {
                         placeholder: String(state.page),
                         min: 1,
                         max: state.totalPages,
+                        width: `calc(${this.pageInputCharacters}ch + 52px)`,
                         onChange: (value: string) => {
                             this.pageInputValue = value;
                             if (this.api && !this.api.isDestroyed()) this.api.refresh();

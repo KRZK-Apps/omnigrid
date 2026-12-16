@@ -45,6 +45,8 @@ export interface UIInputBase extends UIControlBase {
     value: string;
     /** Placeholder text. */
     placeholder?: string;
+    /** CSS width applied to the input element. */
+    width?: string;
     /** Debounce applied by the adapter before `onChange` fires. @default 250 */
     debounceMs?: number;
     /** Called with the (debounced) new value. */

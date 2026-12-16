@@ -218,7 +218,7 @@ describe("PaginationPlugin control blocks and placement", () => {
         expect(pageInputGroup).toBeDefined();
         expect(pageInputGroup?.type).toBe("group");
         const pageInput = findControl(pageInputGroup!, "page-input");
-        expect(pageInput).toMatchObject({ type: "number", placeholder: "1" });
+        expect(pageInput).toMatchObject({ type: "number", placeholder: "1", width: "calc(3ch + 52px)" });
         expect((pageInput as any).size).toBeUndefined(); // number input doesn't have size
 
         pageInput?.onEnter?.();

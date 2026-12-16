@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/quick-filter-plugin",
-    "version": "0.1.4",
+    "version": "0.2.0",
     "description": "Headless quick filter plugin for OmniGrid. Mounts a search input into the top or bottom slot.",
     "keywords": [
         "omnigrid",
@@ -38,7 +38,7 @@
         "prepublishOnly": "npm run build"
     },
     "dependencies": {
-        "@omnigrid/core": "^0.1.0"
+        "@omnigrid/core": "^0.2.0"
     },
     "devDependencies": {
         "typescript": "^7.0.2",

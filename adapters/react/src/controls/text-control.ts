@@ -30,6 +30,7 @@ export function TextControl({ descriptor, resolveIcon }: { descriptor: UIInputCo
             value: descriptor.value,
             placeholder: descriptor.placeholder,
             disabled: descriptor.disabled,
+            style: descriptor.width ? { width: descriptor.width } : undefined,
             "aria-label": descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder,
             onChange: handleChange,
             onKeyDown: handleKeyDown,
