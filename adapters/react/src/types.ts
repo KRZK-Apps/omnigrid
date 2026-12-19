@@ -120,7 +120,8 @@ interface GridPropsBase<T> extends Omit<ReactGridOptions<T>, "overlayComponents"
      * Height behavior. Defaults to `fill`, unless `height` is provided without
      * an explicit mode, which selects `fixed`.
      * Fill mode matches the parent's content height, falling back to 300px only
-     * when the parent has no height.
+     * when the parent has no height. Auto mode grows to fit its rows up to 600px,
+     * then scrolls vertically.
      *
      * @api
      * @default "fill"
@@ -178,7 +179,7 @@ interface GridPropsBase<T> extends Omit<ReactGridOptions<T>, "overlayComponents"
  * Controls how the grid obtains its height.
  * - `"fill"` (default): fills the parent; uses 300px only when the parent height is zero.
  * - `"fixed"`: uses the required `height` value.
- * - `"auto"`: grows to fit its rows.
+ * - `"auto"`: grows to fit its rows up to 600px, then scrolls vertically.
  *
  * @api
  */

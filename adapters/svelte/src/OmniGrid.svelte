@@ -62,6 +62,7 @@
 
     const COLUMN_DRAG_TYPE: string = "application/x-omnigrid-column";
     const FILL_ZERO_HEIGHT_FALLBACK: number = 300;
+    const AUTO_HEIGHT_MAX: number = 600;
     const OFFSCREEN_X: number = -200000;
 
     interface MountedSnippet<TParams> {
@@ -2087,7 +2088,6 @@
         const hasOverlay: boolean = state.overlay.type !== null;
         verticalViewport.style.display = hasOverlay ? "none" : "block";
         verticalViewport.style.overflowY = hasOverlay ? "hidden" : "auto";
-        horizontalViewport.style.overflowX = hasOverlay && state.overlay.blockScroll ? "hidden" : "auto";
         const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
         const width: number = measureHorizontalViewportWidth(scrollbarWidth);
         const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
@@ -2099,10 +2099,15 @@
         currentScrollTop = scrollTop;
 
         const viewportData: ViewportData<T> = grid.getViewportData();
-        const verticalScrollportHeight: number = sizingMode === "auto" ? viewportData.totalHeight : height;
+        const needsHorizontalScroll: boolean = viewportData.totalWidth > Math.ceil(width);
+        horizontalViewport.style.overflowX =
+            hasOverlay && state.overlay.blockScroll ? "hidden" : needsHorizontalScroll ? "auto" : "hidden";
+        const autoViewportHeight: number = Math.min(viewportData.totalHeight + headerHeight, AUTO_HEIGHT_MAX);
+        const verticalScrollportHeight: number =
+            sizingMode === "auto" ? Math.min(viewportData.totalHeight, AUTO_HEIGHT_MAX - headerHeight) : height;
         if (sizingMode === "auto") {
-            horizontalViewport.style.height = `${viewportData.totalHeight + headerHeight}px`;
-            horizontalViewport.style.minHeight = `${headerHeight + minHeight * state.rowHeight}px`;
+            horizontalViewport.style.height = `${autoViewportHeight}px`;
+            horizontalViewport.style.minHeight = `${Math.min(headerHeight + minHeight * state.rowHeight, AUTO_HEIGHT_MAX)}px`;
         } else {
             horizontalViewport.style.height = "100%";
             horizontalViewport.style.minHeight = "";

@@ -116,6 +116,7 @@ const SCROLL_IDLE_WINDOW = 150;
 /** Speed in pixels per millisecond at which scroll updates are committed synchronously. */
 const FAST_SCROLL_VELOCITY: number = 2;
 const FILL_ZERO_HEIGHT_FALLBACK: number = 300;
+const AUTO_HEIGHT_MAX: number = 600;
 const COLUMN_DRAG_TYPE = "application/x-omnigrid-column";
 
 /**
@@ -477,9 +478,14 @@ export function OmniGrid<T>({
             // the measured heights do not trigger one — so the viewport height
             // is written here as well.
             const horizontalViewport: HTMLDivElement | null = horizontalViewportRef.current;
-            const contentHeight: string = `${totalHeight + headerHeight}px`;
+            const contentHeight: string = `${Math.min(Math.max(totalHeight + headerHeight, minViewportHeight), AUTO_HEIGHT_MAX)}px`;
             if (horizontalViewport && horizontalViewport.style.height !== contentHeight) {
                 horizontalViewport.style.height = contentHeight;
+            }
+            const verticalViewport: HTMLDivElement | null = viewportRef.current;
+            const scrollportHeight: string = `${Math.min(totalHeight, Math.max(0, AUTO_HEIGHT_MAX - headerHeight))}px`;
+            if (verticalViewport && verticalViewport.style.height !== scrollportHeight) {
+                verticalViewport.style.height = scrollportHeight;
             }
         }
     };
@@ -2197,8 +2203,8 @@ export function OmniGrid<T>({
                                 style={{
                                     ...viewportStyle,
                                     flex: "1 1 0",
-                                    height: autoHeight ? measuredHeight : "100%",
-                                    minHeight: minViewportHeight,
+                                    height: autoHeight ? Math.min(measuredHeight, AUTO_HEIGHT_MAX) : "100%",
+                                    minHeight: Math.min(minViewportHeight, AUTO_HEIGHT_MAX),
                                     minWidth: 0,
                                     overflowX: overlayBlocksHorizontalScroll
                                         ? "hidden"
@@ -2351,7 +2357,7 @@ export function OmniGrid<T>({
                                         style={{
                                             flex: `0 0 ${verticalScrollbarWidth}px`,
                                             height: autoHeight
-                                                ? rowTotalHeight
+                                                ? Math.min(rowTotalHeight, Math.max(0, AUTO_HEIGHT_MAX - headerHeight))
                                                 : Math.max(0, state.viewport.height - headerHeight),
                                             overflowX: "hidden",
                                             overflowY: verticalScrollbarWidth > 0 ? "auto" : "hidden",

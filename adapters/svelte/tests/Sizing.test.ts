@@ -191,6 +191,46 @@ describe("OmniGrid sizing", () => {
         }
     });
 
+    it("caps auto mode at 600px and keeps the remaining rows scrollable", async () => {
+        const restoreViewportMeasurements: () => void = installViewportMeasurements();
+        const target: HTMLDivElement = document.createElement("div");
+        const rows: Row[] = Array.from({ length: 100 }, (_value: unknown, index: number) => ({
+            id: index + 1,
+            name: `Row ${index + 1}`,
+        }));
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: { ...createOptions(), data: rows },
+                sizingMode: "auto",
+                onGridReady: (grid: Grid<Row>): void => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const grid: Grid<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid instance was not exposed by the component");
+                })();
+            const viewport: HTMLElement | null = target.querySelector(".omnigrid-horizontal-viewport");
+            const scrollport: HTMLElement | null = target.querySelector(".omnigrid-vertical-scrollport");
+            if (!viewport || !scrollport) throw new Error("Grid viewports were not rendered");
+            const viewportData = grid.getViewportData();
+            const headerHeight: number = grid.getState().headerRowHeight * (viewportData.headerRowCount + 1);
+            expect(viewportData.totalHeight).toBeGreaterThan(600);
+            expect(viewport.style.height).toBe("600px");
+            expect(scrollport.style.height).toBe(`${Math.min(viewportData.totalHeight, 600 - headerHeight)}px`);
+        } finally {
+            await unmount(component);
+            restoreViewportMeasurements();
+        }
+    });
+
     it("preserves fractional viewport width when measuring the grid", async () => {
         const restoreViewportMeasurements: () => void = installViewportMeasurements(640, 639.6);
         const target: HTMLDivElement = document.createElement("div");
@@ -214,6 +254,45 @@ describe("OmniGrid sizing", () => {
                     throw new Error("Grid instance was not exposed by the component");
                 })();
             expect(grid.getState().viewport.width).toBeCloseTo(639.6, 5);
+        } finally {
+            await unmount(component);
+            restoreViewportMeasurements();
+        }
+    });
+
+    it("hides horizontal scrolling when rounded flex columns fit a fractional viewport", async () => {
+        const restoreViewportMeasurements: () => void = installViewportMeasurements(640, 639.6);
+        const target: HTMLDivElement = document.createElement("div");
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    ...createOptions(),
+                    columns: [
+                        { id: "first", field: "name", header: "First", flex: 1, minWidth: 100 },
+                        { id: "second", field: "name", header: "Second", flex: 1, minWidth: 100 },
+                    ],
+                },
+                sizingMode: "auto",
+                onGridReady: (grid: Grid<Row>): void => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const grid: Grid<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid instance was not exposed by the component");
+                })();
+            const viewport: HTMLElement | null = target.querySelector(".omnigrid-horizontal-viewport");
+            if (!viewport) throw new Error("Horizontal viewport was not rendered");
+            expect(grid.getState().viewport.width).toBeCloseTo(639.6, 5);
+            expect(grid.getViewportData().totalWidth).toBe(640);
+            expect(viewport.style.overflowX).toBe("hidden");
         } finally {
             await unmount(component);
             restoreViewportMeasurements();

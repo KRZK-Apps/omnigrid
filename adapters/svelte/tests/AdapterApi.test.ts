@@ -1,12 +1,29 @@
 import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it } from "vitest";
 
+import type { ColumnDef as CoreColumnDef } from "@omnigrid/core";
+import type { SvelteGridOptions } from "../src/types.js";
 import OmniGrid from "../src/OmniGrid.svelte";
 
 interface Row {
     id: number;
     name: string;
 }
+
+describe("Svelte column types", () => {
+    it("accepts core column definitions for renderer-neutral schemas", () => {
+        const coreColumns: CoreColumnDef<Row>[] = [
+            {
+                id: "details",
+                header: "Details",
+                children: [{ id: "name", header: "Name", field: "name" }],
+            },
+        ];
+        const options: SvelteGridOptions<Row> = { columns: coreColumns };
+
+        expect(options.columns).toBe(coreColumns);
+    });
+});
 
 describe("OmniGrid adapter API", () => {
     it("accepts React-style direct grid props, object styles, and border radius", async () => {
