@@ -197,8 +197,8 @@ export type SvelteGridOptions<T> = Omit<
     | "cellTooltipClassName"
     | "controlRenderers"
 > & {
-    /** Column definitions; inferred from the first data row when omitted. @api */
-    columns?: SvelteColumnDef<T>[];
+    /** Svelte-native columns or framework-neutral core definitions. Use adapter types for Svelte renderers. @api */
+    columns?: (SvelteColumnDef<T> | ColumnDef<T>)[];
     /** Default leaf-column options. @api */
     defaultColumnDef?: Partial<Omit<SvelteColumnLeafDef<T>, "id" | "header">>;
     /** Svelte-native custom overlay renderers keyed by overlay type or renderer identifier. @api */
@@ -265,7 +265,7 @@ export type OmniGridProps<T> = OmniGridPropsBase<T> &
               height: number | string;
           }
         | {
-              /** Controls whether the component uses a fixed, parent-filling, or content-driven height. @default "fill" @api */
+              /** Controls whether the component uses a fixed, parent-filling, or content-driven height. Auto mode is capped at 600px. @default "fill" @api */
               sizingMode: "fill" | "auto";
               /** Height is not used by fill and auto modes. @api */
               height?: never;

@@ -15,6 +15,7 @@ export type {
     ReactGridOptions,
     ReactGridOptions as GridOptions,
 } from "./reactColumnDef.js";
+export type { ColumnDef as CoreColumnDef } from "@omnigrid/core";
 export { PooledRowPane } from "./pooledRow.js";
 export type {
     ContentBridge,

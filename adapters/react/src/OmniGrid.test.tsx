@@ -52,6 +52,33 @@ describe("OmniGrid sizing", () => {
         expect(html).not.toContain('class="omnigrid-layout" style="height:480px');
         expect(html).toContain("min-height:128px");
     });
+
+    it("caps auto mode at 600px and keeps the remaining rows scrollable", () => {
+        const rows: { id: string }[] = Array.from({ length: 100 }, (_value: unknown, index: number) => ({ id: String(index) }));
+        const html: string = renderGrid({
+            columns: [{ id: "id", field: "id", header: "ID" }],
+            data: rows,
+            sizingMode: "auto",
+        });
+
+        const horizontalViewportStyle: RegExpMatchArray | null = html.match(
+            /data-horizontal-scroll-viewport="true"[^>]*style="([^"]*)"/,
+        );
+        const rowContentStyle: RegExpMatchArray | null = html.match(/data-row-content="true" style="([^"]*)"/);
+        const verticalScrollportStyle: RegExpMatchArray | null = html.match(
+            /data-vertical-scroll-viewport="true"[^>]*style="([^"]*)"/,
+        );
+        const horizontalViewportHeight: RegExpMatchArray | null = horizontalViewportStyle?.[1].match(/(?:^|;)height:(\d+)px/) ?? null;
+        const rowContentHeight: RegExpMatchArray | null = rowContentStyle?.[1].match(/(?:^|;)height:(\d+)px/) ?? null;
+        const verticalScrollportHeight: RegExpMatchArray | null = verticalScrollportStyle?.[1].match(/(?:^|;)height:(\d+)px/) ?? null;
+        if (!horizontalViewportHeight || !rowContentHeight || !verticalScrollportHeight) {
+            throw new Error("Auto-sized viewport elements were not rendered");
+        }
+
+        expect(Number(horizontalViewportHeight[1])).toBe(600);
+        expect(Number(rowContentHeight[1])).toBeGreaterThan(600);
+        expect(Number(verticalScrollportHeight[1])).toBeLessThan(600);
+    });
 });
 
 describe("OmniGrid scrolling", () => {

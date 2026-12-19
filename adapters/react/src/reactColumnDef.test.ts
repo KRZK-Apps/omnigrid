@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { CellRenderParams } from "@omnigrid/core";
+import type { CellRenderParams, ColumnDef as CoreColumnDef } from "@omnigrid/core";
 import { describe, expectTypeOf, it } from "vitest";
 
 import type { CellTooltipRenderContext, CellTooltipRenderer, ColumnDef, ReactColumnLeafDef, ReactGridOptions } from "./index";
@@ -10,6 +10,20 @@ interface Row {
 }
 
 describe("React column types", () => {
+    it("accepts core column definitions for renderer-neutral schemas", () => {
+        const coreColumns: CoreColumnDef<Row>[] = [
+            {
+                id: "details",
+                header: "Details",
+                children: [{ id: "name", header: "Name", field: "name" }],
+            },
+        ];
+        const options: ReactGridOptions<Row> = { columns: coreColumns };
+
+        expectTypeOf(options.columns).toEqualTypeOf<(ColumnDef<Row> | CoreColumnDef<Row>)[] | undefined>();
+        void options;
+    });
+
     it("requires cell renderers to return ReactNode", () => {
         type Renderer = NonNullable<ReactColumnLeafDef<Row>["cellRenderer"]>;
 

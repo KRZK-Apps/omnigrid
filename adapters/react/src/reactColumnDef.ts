@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { CellRenderParams, ColumnGroupDef, ColumnLeafDef, GridOptions } from "@omnigrid/core";
+import type { CellRenderParams, ColumnDef as CoreColumnDef, ColumnGroupDef, ColumnLeafDef, GridOptions } from "@omnigrid/core";
 
 /**
  * React cell renderer accepted by the React adapter.
@@ -70,7 +70,7 @@ export type ReactColumnDef<T> = ReactColumnLeafDef<T> | ReactColumnGroupDef<T>;
  * @api
  */
 export type ReactGridOptions<T> = Omit<GridOptions<T>, "columns" | "defaultColumnDef"> & {
-    /** Column definitions; inferred from the first data row when omitted. @api */
-    columns?: ReactColumnDef<T>[];
+    /** React-native columns or framework-neutral core definitions. Use adapter types for React renderers. @api */
+    columns?: (ReactColumnDef<T> | CoreColumnDef<T>)[];
     defaultColumnDef?: Partial<Omit<ReactColumnLeafDef<T>, "id" | "header">>;
 };
