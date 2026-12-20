@@ -155,6 +155,10 @@
     }: OmniGridProps<T> = $props();
     let options: Omit<SvelteGridOptions<T>, "onGridReady"> = $derived({ ...optionsProp, ...directOptions });
     let sizingMode: GridSizingMode = $derived(sizingModeProp ?? (height !== undefined ? "fixed" : "fill"));
+    let cellFlashDurationMs: number | false = $derived.by(() => {
+        const cellFlash: boolean | number | undefined = options.cellFlash;
+        return cellFlash === true ? 1000 : typeof cellFlash === "number" && cellFlash > 0 ? cellFlash : false;
+    });
     let fillHeight: number | null = $state(null);
 
     // The effect below applies changed prop references to this initial core instance.
@@ -265,8 +269,9 @@
                   : "";
         const scaleStyle: string = options.scale !== undefined ? `--omnigrid-scale: ${options.scale};` : "";
         const borderRadiusStyle: string = borderRadius !== undefined ? `--omnigrid-border-radius: ${borderRadius}px;` : "";
+        const cellFlashStyle: string = cellFlashDurationMs !== false ? `--omnigrid-flash-duration: ${cellFlashDurationMs}ms;` : "";
         const legacyStyle: string = typeof style === "string" ? style : "";
-        return `${heightStyle} display: flex; flex-direction: column; min-height: 0; ${legacyStyle} ${scaleStyle} ${borderRadiusStyle}`;
+        return `${heightStyle} display: flex; flex-direction: column; min-height: 0; ${legacyStyle} ${scaleStyle} ${borderRadiusStyle} ${cellFlashStyle}`;
     });
     let layoutStyle: string = $derived.by(() => {
         const styleHeight: string =
@@ -1450,6 +1455,7 @@
                             cells[index] = pooledCell;
                         }
                         const cell: HTMLDivElement = pooledCell.element;
+                        const hadFlashClass: boolean = cell.classList.contains("omnigrid-cell-flashed");
                         for (const property of appliedCellStyleKeys.get(cell) ?? []) {
                             cell.style.removeProperty(property);
                         }
@@ -1482,18 +1488,28 @@
                                     : "";
 
                         renderPooledCellContent(pooledCell, row, layout.column);
-                        const cellParams = {
+                        const cellData: T = getLeafData(row.data) as T;
+                        const flashTimestamp: number | undefined =
+                            layout.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(`${row.rowId}:${layout.column.id}`);
+                        const isFlashed: boolean =
+                            cellFlashDurationMs !== false &&
+                            flashTimestamp !== undefined &&
+                            Date.now() - flashTimestamp <= cellFlashDurationMs;
+                        const cellParams: CellRenderParams<T> = {
                             id: row.rowId,
                             index: row.index,
-                            data: getLeafData(row.data) as T,
+                            data: cellData,
                             column: layout.column,
+                            isFlashed,
+                            flashTimestamp,
                         };
-                        const cellClass: string | undefined = [
+                        const cellClasses: Array<string | undefined> = [
                             typeof layout.column.cellClass === "function" ? layout.column.cellClass(cellParams) : layout.column.cellClass,
                             layout.column.getCellClass?.(cellParams),
-                        ]
-                            .filter(Boolean)
-                            .join(" ");
+                            isFlashed ? "omnigrid-cell-flashed" : undefined,
+                        ];
+                        const cellClass: string = cellClasses.filter(Boolean).join(" ");
+                        if (hadFlashClass && isFlashed) cell.offsetHeight;
                         if (cellClass) cell.classList.add(...cellClass.split(/\s+/).filter(Boolean));
                         cell.style.padding = "";
                         appliedCellStyleKeys.set(
@@ -1692,16 +1708,27 @@
             const state: GridState<T> = grid.getState();
             const deepestDepth: number = viewportData.columnGroupDepth.get(layout.index) ?? -1;
             const gapRows: number = viewportData.headerRowCount - 1 - deepestDepth;
+            const headerParams: HeaderRenderParams<T> = { column, index: layout.index };
+            const staticHeaderClass: string | undefined = typeof column.headerClass === "function" ? column.headerClass(headerParams) : column.headerClass;
+            const ruleClasses: string[] = Object.entries(column.headerClassRules ?? {})
+                .filter(([, predicate]) => predicate(headerParams))
+                .map(([className]) => className);
+            const headerClasses: Array<string | undefined> = [
+                "omnigrid-header-cell",
+                gapRows > 0 ? "omnigrid-header-cell-full-height" : undefined,
+                staticHeaderClass,
+                ...ruleClasses,
+                column.getHeaderClass?.(headerParams),
+            ];
             const cell: HTMLDivElement = document.createElement("div");
             cell.setAttribute("role", "columnheader");
             cell.dataset.columnId = column.id;
-            cell.className = "omnigrid-header-cell";
+            cell.className = headerClasses.filter(Boolean).join(" ");
             cell.style.left = `${layout.offset - originX}px`;
             cell.style.position = "absolute";
             cell.style.top = `${-gapRows * rowHeight}px`;
             cell.style.height = `${(gapRows + 1) * rowHeight}px`;
             cell.style.width = `${layout.width}px`;
-            const headerParams: HeaderRenderParams<T> = { column, index: layout.index };
             applyStyles(cell, {
                 ...column.headerStyle,
                 ...column.getHeaderStyle?.(headerParams),
