@@ -1,4 +1,12 @@
-import { Grid, type CheckboxControl, type GridApi, type GridPlugin, type RowId, type RowRenderParams } from "@omnigrid/core";
+import {
+    Grid,
+    type CheckboxControl,
+    type GridApi,
+    type GridPlugin,
+    type HeaderRenderParams,
+    type RowId,
+    type RowRenderParams,
+} from "@omnigrid/core";
 import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it } from "vitest";
 
@@ -176,6 +184,139 @@ describe("OmniGrid", () => {
             expect(inputs[1]?.closest<HTMLElement>('[role="cell"]')?.style.justifyContent).toBe("center");
             inputs[0]?.click();
             expect(changeCount).toBe(1);
+        } finally {
+            await unmount(component);
+            if (originalClientWidth) {
+                Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+            } else {
+                delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+            }
+            if (originalClientHeight) {
+                Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+            } else {
+                delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+            }
+        }
+    });
+
+    it("applies leaf header classes, resolvers, and rules", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+        const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 640 : 0;
+            },
+        });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 360 : 0;
+            },
+        });
+
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    columns: [
+                        { id: "id", field: "id", header: "ID", width: 100, headerClass: "static-header" },
+                        {
+                            id: "name",
+                            field: "name",
+                            header: "Name",
+                            width: 220,
+                            align: "right",
+                            headerClass: ({ column }: HeaderRenderParams<Row>) => `column-${column.id}`,
+                            headerClassRules: {
+                                "rule-header": ({ column }: HeaderRenderParams<Row>) => column.id === "name",
+                            },
+                        },
+                    ],
+                    data: [{ id: 1, name: "Ada" }],
+                    getRowId: (row: Row) => row.id,
+                    defaultColumnDef: {
+                        getHeaderClass: ({ column }: HeaderRenderParams<Row>) => (column.align === "right" ? "default-numeric-header" : undefined),
+                    },
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const idHeader: HTMLElement | null = target.querySelector('[role="columnheader"][data-column-id="id"]');
+            const nameHeader: HTMLElement | null = target.querySelector('[role="columnheader"][data-column-id="name"]');
+            expect(idHeader?.classList.contains("static-header")).toBe(true);
+            expect(nameHeader?.classList.contains("column-name")).toBe(true);
+            expect(nameHeader?.classList.contains("default-numeric-header")).toBe(true);
+            expect(nameHeader?.classList.contains("rule-header")).toBe(true);
+        } finally {
+            await unmount(component);
+            if (originalClientWidth) {
+                Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+            } else {
+                delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+            }
+            if (originalClientHeight) {
+                Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+            } else {
+                delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+            }
+        }
+    });
+
+    it("flashes updated cells when cellFlash is enabled", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+        const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 640 : 0;
+            },
+        });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 360 : 0;
+            },
+        });
+
+        const exposed: { grid: GridApi<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    columns: [
+                        { id: "id", field: "id", header: "ID", width: 100 },
+                        { id: "name", field: "name", header: "Name", width: 220 },
+                    ],
+                    data: [{ id: 1, name: "Ada" }],
+                    getRowId: (row: Row) => row.id,
+                    cellFlash: true,
+                },
+                onGridReady: (grid: GridApi<Row>) => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const grid: GridApi<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid instance was not exposed by the component");
+                })();
+            grid.applyTransaction({ update: [{ id: 1, name: "Grace" }] });
+            flushSync();
+
+            const flashedCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="name"]');
+            const unchangedCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="id"]');
+            expect(flashedCell?.classList.contains("omnigrid-cell-flashed")).toBe(true);
+            expect(unchangedCell?.classList.contains("omnigrid-cell-flashed")).toBe(false);
+            expect(target.querySelector<HTMLElement>(".omnigrid-root")?.style.getPropertyValue("--omnigrid-flash-duration")).toBe("1000ms");
         } finally {
             await unmount(component);
             if (originalClientWidth) {
