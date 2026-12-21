@@ -12,6 +12,7 @@
         type ColumnDef,
         type ColumnGroupDef,
         type ColumnLeafDef,
+        type ColumnStyleParams,
         type FilterModel,
         type Grid,
         type GridPlugin,
@@ -43,6 +44,13 @@
     import SnippetRenderer from "./SnippetRenderer.svelte";
     import { hasBoundedFillHeight, hasBoundedFillParentHeight } from "./fillHeight.js";
     import { computeGroupSegments } from "./groupHeader.js";
+    import {
+        getColumnPresentationValues,
+        resolveCellClasses,
+        resolveCellStyle,
+        resolveColumnPresentation,
+        type ResolvedColumnPresentation,
+    } from "./styling.js";
     import type {
         SvelteCellTooltipParams,
         SvelteCellTooltipRenderContext,
@@ -154,6 +162,7 @@
         ...directOptions
     }: OmniGridProps<T> = $props();
     let options: Omit<SvelteGridOptions<T>, "onGridReady"> = $derived({ ...optionsProp, ...directOptions });
+    let suppressColumnBorders: boolean = $derived(options.suppressColumnBorders ?? false);
     let sizingMode: GridSizingMode = $derived(sizingModeProp ?? (height !== undefined ? "fixed" : "fill"));
     let cellFlashDurationMs: number | false = $derived.by(() => {
         const cellFlash: boolean | number | undefined = options.cellFlash;
@@ -168,6 +177,25 @@
     let gridState: GridState<T> = $derived(controller.state);
     let lastRowClassState: GridState<T> | null = null;
     let lastRowClassOptions: Omit<SvelteGridOptions<T>, "onGridReady"> | null = null;
+
+    const columnPresentationCache: Map<string, { revision: number; presentation: ResolvedColumnPresentation }> = new Map();
+
+    const getColumnPresentation = (column: ColumnLeafDef<T>): ResolvedColumnPresentation => {
+        const revision: number = grid.getRevision();
+        const cached = columnPresentationCache.get(column.id);
+        if (cached && cached.revision === revision) return cached.presentation;
+
+        const values: unknown[] = getColumnPresentationValues(column, () => grid.getProcessedData(), getCellValue);
+        const params: ColumnStyleParams<T> = {
+            column,
+            values,
+            api: grid,
+            state: grid.getState(),
+        };
+        const presentation: ResolvedColumnPresentation = resolveColumnPresentation(column, params);
+        columnPresentationCache.set(column.id, { revision, presentation });
+        return presentation;
+    };
 
     let horizontalViewport: HTMLDivElement;
     let verticalViewport: HTMLDivElement;
@@ -214,6 +242,7 @@
         layouts: new Map(),
     };
     let headerColumnsKey: string = "";
+    let previousHeaderColumnDefinitions: GridState<T>["columns"] | null = null;
     let currentScrollTop: number = 0;
     let frameId: number = 0;
     let heightFlushFrameId: number = 0;
@@ -1503,22 +1532,17 @@
                             isFlashed,
                             flashTimestamp,
                         };
-                        const cellClasses: Array<string | undefined> = [
-                            typeof layout.column.cellClass === "function" ? layout.column.cellClass(cellParams) : layout.column.cellClass,
-                            layout.column.getCellClass?.(cellParams),
-                            isFlashed ? "omnigrid-cell-flashed" : undefined,
-                        ];
-                        const cellClass: string = cellClasses.filter(Boolean).join(" ");
+                        const presentation: ResolvedColumnPresentation = getColumnPresentation(layout.column);
+                        const baseCellClass: string = resolveCellClasses(layout.column, cellParams, presentation.classes);
+                        const cellClass: string = isFlashed
+                            ? baseCellClass
+                                ? `${baseCellClass} omnigrid-cell-flashed`
+                                : "omnigrid-cell-flashed"
+                            : baseCellClass;
                         if (hadFlashClass && isFlashed) cell.offsetHeight;
                         if (cellClass) cell.classList.add(...cellClass.split(/\s+/).filter(Boolean));
                         cell.style.padding = "";
-                        appliedCellStyleKeys.set(
-                            cell,
-                            applyStyles(cell, {
-                                ...layout.column.cellStyle,
-                                ...layout.column.getCellStyle?.(cellParams),
-                            }),
-                        );
+                        appliedCellStyleKeys.set(cell, applyStyles(cell, resolveCellStyle(layout.column, cellParams, presentation.style)));
                         applyCellWrapStyles(cell, pooledCell.content, layout.column);
                         const currentCell: Element | undefined = element.children[index];
                         if (currentCell !== cell) element.insertBefore(cell, currentCell ?? null);
@@ -1729,6 +1753,7 @@
             cell.style.top = `${-gapRows * rowHeight}px`;
             cell.style.height = `${(gapRows + 1) * rowHeight}px`;
             cell.style.width = `${layout.width}px`;
+            cell.style.fontWeight = "600";
             applyStyles(cell, {
                 ...column.headerStyle,
                 ...column.getHeaderStyle?.(headerParams),
@@ -1904,6 +1929,8 @@
         },
     ): void {
         filterModelSnapshot = grid.getFilterModel();
+        const currentColumnDefinitions: GridState<T>["columns"] = grid.getState().columns;
+        const columnDefinitionsChanged: boolean = currentColumnDefinitions !== previousHeaderColumnDefinitions;
         const currentHeaderExtensions: ColumnHeaderExtension<T>[] = grid.getHeaderExtensions();
         const headerExtensionsChanged: boolean =
             currentHeaderExtensions.length !== headerExtensionsSnapshot.length ||
@@ -1941,9 +1968,10 @@
                     view.depth !== previousView.depth
                 );
             });
-        if (key === headerColumnsKey && !renderersChanged && !groupDefinitionsChanged && !headerExtensionsChanged) return;
+        if (key === headerColumnsKey && !columnDefinitionsChanged && !renderersChanged && !groupDefinitionsChanged && !headerExtensionsChanged) return;
 
         headerColumnsKey = key;
+        previousHeaderColumnDefinitions = currentColumnDefinitions;
         headerExtensionsSnapshot = currentHeaderExtensions;
         previousHeaderRenderers = currentHeaderRenderers;
         previousGroupHeaderRenderers = currentGroupHeaderRenderers;
@@ -2212,11 +2240,7 @@
             lastRowClassOptions = options;
         }
         const viewportRight: number = horizontalViewport.getBoundingClientRect().right;
-        const headerPinnedCorrection: number = Math.max(0, viewportRight - headerViewport.getBoundingClientRect().right);
         const rowPinnedCorrection: number = Math.max(0, viewportRight - rowContent.getBoundingClientRect().right);
-        const headerCorrectionTransform: string = headerPinnedCorrection > 0 ? `translateX(${headerPinnedCorrection}px)` : "";
-        rightHeaderPane.style.transform = headerCorrectionTransform;
-        headerScrollbarCap.style.transform = headerCorrectionTransform;
         rightRowsPane.style.transform = rowPinnedCorrection > 0 ? `translateX(${rowPinnedCorrection}px)` : "";
         syncOverlay(state.overlay, headerHeight, scrollbarWidth);
     }
@@ -2873,7 +2897,7 @@
     });
 </script>
 
-<div bind:this={rootElement} class="omnigrid-root omnigrid-adapter-svelte {className}" style={rootStyle}>
+<div bind:this={rootElement} class="omnigrid-root omnigrid-adapter-svelte {className}{suppressColumnBorders ? ' omnigrid-no-column-borders' : ''}" style={rootStyle}>
     <div class="omnigrid-layout" style={layoutStyle}>
         <div bind:this={topSlot} class="omnigrid-slot omnigrid-slot-top" style="display: none;"></div>
         <div class="omnigrid-layout-body" style="min-height: 0;">

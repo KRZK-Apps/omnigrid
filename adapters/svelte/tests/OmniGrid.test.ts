@@ -1,5 +1,6 @@
 import {
     Grid,
+    type ColumnDef,
     type CheckboxControl,
     type GridApi,
     type GridPlugin,
@@ -11,6 +12,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it } from "vitest";
 
 import OmniGrid from "../src/OmniGrid.svelte";
+import HeaderClassRulesHarness from "./HeaderClassRulesHarness.svelte";
 
 interface Row {
     id: number;
@@ -251,6 +253,54 @@ describe("OmniGrid", () => {
             expect(nameHeader?.classList.contains("column-name")).toBe(true);
             expect(nameHeader?.classList.contains("default-numeric-header")).toBe(true);
             expect(nameHeader?.classList.contains("rule-header")).toBe(true);
+        } finally {
+            await unmount(component);
+            if (originalClientWidth) {
+                Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+            } else {
+                delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+            }
+            if (originalClientHeight) {
+                Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+            } else {
+                delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+            }
+        }
+    });
+
+    it("re-renders header class rules when column definitions change", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+        const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 640 : 0;
+            },
+        });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 360 : 0;
+            },
+        });
+
+        const component = mount(HeaderClassRulesHarness, {
+            target,
+        });
+
+        try {
+            flushSync();
+            const headerSelector: string = '[role="columnheader"][data-column-id="amount"]';
+            expect(target.querySelector(headerSelector)?.classList.contains("numeric-highlight")).toBe(false);
+
+            target.querySelector("button")?.click();
+            flushSync();
+            expect(target.querySelector(headerSelector)?.classList.contains("numeric-highlight")).toBe(true);
+
+            target.querySelector("button")?.click();
+            flushSync();
+            expect(target.querySelector(headerSelector)?.classList.contains("numeric-highlight")).toBe(false);
         } finally {
             await unmount(component);
             if (originalClientWidth) {

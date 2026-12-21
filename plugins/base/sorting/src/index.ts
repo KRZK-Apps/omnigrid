@@ -160,8 +160,6 @@ export class SortingPlugin<T> implements GridPlugin<T> {
         if (this.sortModel.length === 0 || !this.api) return data;
         const columns = flattenColumns(this.api.getState().columns);
 
-        // Предварительно вычисляем ключи сортировки для каждой строки — один
-        // проход O(n) вместо O(n log n) вызовов getValue внутри компаратора.
         const sortKeys: { column: ColumnLeafDef<T>; compare: (left: unknown, right: unknown, column: ColumnLeafDef<T>) => number; direction: SortDirection }[] = [];
         for (const sort of this.sortModel) {
             const column = columns.find((item) => item.id === sort.columnId);
@@ -172,21 +170,17 @@ export class SortingPlugin<T> implements GridPlugin<T> {
 
         if (sortKeys.length === 0) return data;
 
-        return data
-            .map((value, index) => ({
-                value,
-                index,
-                keys: sortKeys.map(sk => this.getValue(value, sk.column)),
-            }))
-            .sort((left, right) => {
-                for (let i = 0; i < sortKeys.length; i++) {
-                    const { compare, direction } = sortKeys[i];
-                    const result = compare(left.keys[i], right.keys[i], sortKeys[i].column);
-                    if (result !== 0) return direction === "asc" ? result : -result;
-                }
-                return left.index - right.index;
-            })
-            .map(({ value }) => value);
+        const keysBySort: unknown[][] = sortKeys.map((sortKey) => data.map((value) => this.getValue(value, sortKey.column)));
+        const indices: number[] = data.map((_value, index) => index);
+        indices.sort((leftIndex, rightIndex) => {
+            for (let i = 0; i < sortKeys.length; i += 1) {
+                const sortKey = sortKeys[i];
+                const result = sortKey.compare(keysBySort[i][leftIndex], keysBySort[i][rightIndex], sortKey.column);
+                if (result !== 0) return sortKey.direction === "asc" ? result : -result;
+            }
+            return 0;
+        });
+        return indices.map((index) => data[index]);
     }
 
     private getValue(row: T, column: ColumnLeafDef<T>): unknown {
