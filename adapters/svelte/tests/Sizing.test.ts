@@ -29,6 +29,8 @@ function installViewportMeasurements(horizontalClientWidth: number = 640, horizo
             if (this.matches(".omnigrid-horizontal-viewport")) return 360;
             if (this.matches(".omnigrid-vertical-scrollport")) return 328;
             if (this.matches("[data-sizing-parent='true']")) return 480;
+            if (this.matches("[data-sizing-parent='collapsed']")) return 1;
+            if (this.matches(".omnigrid-layout") && this.closest("[data-sizing-parent='true']")) return 480;
             return 0;
         },
     });
@@ -149,6 +151,25 @@ describe("OmniGrid sizing", () => {
         try {
             flushSync();
             expect(target.querySelector<HTMLElement>(".omnigrid-root")?.style.height).toBe("480px");
+        } finally {
+            await unmount(component);
+            restoreViewportMeasurements();
+        }
+    });
+
+    it("uses the fill fallback when a bounded parent collapses before the grid layout gets height", async () => {
+        const restoreViewportMeasurements: () => void = installViewportMeasurements();
+        const target: HTMLDivElement = document.createElement("div");
+        target.dataset.sizingParent = "collapsed";
+        target.style.height = "1px";
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: { options: createOptions(), sizingMode: "fill" },
+        });
+
+        try {
+            flushSync();
+            expect(target.querySelector<HTMLElement>(".omnigrid-root")?.style.height).toBe("300px");
         } finally {
             await unmount(component);
             restoreViewportMeasurements();

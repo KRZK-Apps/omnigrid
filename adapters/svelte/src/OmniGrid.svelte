@@ -2363,11 +2363,14 @@
             const parentMinHeight: number = Number.parseFloat(parentStyles.minHeight) || 0;
             const parentHeight: number = parent.clientHeight;
             const parentContentHeight: number = Math.max(0, parent.clientHeight - paddingTop - paddingBottom);
+            const layout: HTMLElement | null = rootElement?.querySelector(".omnigrid-layout") ?? null;
+            const layoutHasMeasuredHeight: boolean = (layout?.clientHeight ?? 0) > 0;
             const parentHasDefinedHeight: boolean = hasBoundedFillHeight(parent);
             const isBounded: boolean = observed
                 ? hasBoundedFillParentHeight(parentHasDefinedHeight, parent.style.height, parentMinHeight, parentHeight)
                 : parentHasDefinedHeight && (parentHeight > 0 || parentMinHeight > 0);
-            fillHeight = isBounded && parentContentHeight > 0 ? parentContentHeight : FILL_ZERO_HEIGHT_FALLBACK;
+            fillHeight =
+                isBounded && parentContentHeight > 0 && layoutHasMeasuredHeight ? parentContentHeight : FILL_ZERO_HEIGHT_FALLBACK;
         };
 
         const parentObserver: ResizeObserver = new ResizeObserver(() => updateFillHeight(true));
