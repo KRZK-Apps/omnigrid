@@ -435,8 +435,8 @@ export interface CheckboxControl extends CheckboxRenderParams {
 interface BaseColumnDef<T> {
     /** Stable identifier used by the grid and plugins. */
     id: string;
-    /** Text displayed in the column header. */
-    header: string;
+    /** Text displayed in the column header. Omitted explicit headers are blank; inferred columns generate their header. @api */
+    header?: string;
     /** Pins the column to a horizontal edge of the grid. */
     pinned?: "left" | "right";
     /** Keeps this column or group at the start of the column order. @api */

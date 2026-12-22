@@ -59,6 +59,7 @@ class FakeElement {
     public readonly children: FakeElement[] = [];
     public readonly animationCalls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions | undefined; animation: Animation }> = [];
     public animationCancelCalls = 0;
+    public offsetHeightReads = 0;
     public textContent = "";
     public innerHTML = "";
 
@@ -72,6 +73,11 @@ class FakeElement {
 
     public get childElementCount(): number {
         return this.children.length;
+    }
+
+    public get offsetHeight(): number {
+        this.offsetHeightReads += 1;
+        return 0;
     }
 
     public setAttribute(_name: string, _value: string): void {
@@ -152,6 +158,7 @@ interface MakeOptions {
     placeholder?: string | null;
     /** Enables the variable-height mode (the grid measures the row height). */
     variableHeight?: boolean;
+    flashState?: { timestamp: number | undefined };
 }
 
 const COLUMN: ColumnLeafDef<Row> = { id: "name", field: "name", width: 120 };
@@ -176,7 +183,8 @@ function makeHarness(options: MakeOptions = {}): Harness {
         },
         resolveRowClasses: () => undefined,
         resolveRowStyle: () => undefined,
-        resolveCellClasses: () => undefined,
+        resolveCellClasses: () => (options.flashState?.timestamp !== undefined ? "omnigrid-cell-flashed" : undefined),
+        resolveCellFlashTimestamp: () => options.flashState?.timestamp,
         resolveCellStyle: () => undefined,
         onRowClick: () => {},
         onRowHover: () => {},
@@ -231,6 +239,25 @@ describe("PooledRowPane — row position animation", () => {
         pane.setOffsetY(240);
         expect(host.animationCancelCalls).toBe(1);
         expect(host.style.transform).toBe("translate3d(0, 240px, 0)");
+    });
+});
+
+describe("PooledRowPane — cell flash", () => {
+    it("restarts an active flash only when its timestamp changes", () => {
+        const flashState: { timestamp: number | undefined } = { timestamp: 100 };
+        const { pane, host } = makeHarness({ flashState });
+
+        pane.bind(row(0, { name: "Alice", age: 30 }), [col(0, 0)]);
+        const cell: FakeElement = firstCell(host);
+        expect(cell.classList.contains("omnigrid-cell-flashed")).toBe(true);
+        expect(cell.offsetHeightReads).toBe(0);
+
+        pane.refreshCells();
+        expect(cell.offsetHeightReads).toBe(0);
+
+        flashState.timestamp = 200;
+        pane.refreshCells();
+        expect(cell.offsetHeightReads).toBe(1);
     });
 });
 

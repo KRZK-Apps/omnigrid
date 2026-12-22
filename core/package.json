@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/core",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Framework-agnostic core engine for OmniGrid",
     "keywords": [
         "omnigrid",

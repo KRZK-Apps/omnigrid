@@ -1018,6 +1018,8 @@ export function OmniGrid<T>({
                 }
                 return classes;
             },
+            resolveCellFlashTimestamp: (info) =>
+                info.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(`${info.rowId}:${info.column.id}`),
             resolveCellStyle: (info) => {
                 const flashedCells = grid.getState().flashedCells;
                 const flashTimestamp =
@@ -1830,7 +1832,7 @@ export function OmniGrid<T>({
                 : getGroupColumnRole(item.column, grid.getState().groupBy, grid.getState().groupColumnMode)
                         .isGroupColumn && grid.getState().groupColumnMode === "single"
                   ? grid.getState().groupColumnHeader
-                  : (item.column.header ?? item.column.id);
+                  : (item.column.header ?? "");
             const headerCellLayout: CSSProperties = {
                 alignItems: "center",
                 display: "flex",
@@ -2079,7 +2081,7 @@ export function OmniGrid<T>({
                             className="omnigrid-header-label"
                             style={{ textAlign: groupHeaderAlign ?? "center" }}
                         >
-                            {segment.group.header ?? segment.group.id}
+                            {segment.group.header ?? ""}
                         </span>
                     )}
                 </div>

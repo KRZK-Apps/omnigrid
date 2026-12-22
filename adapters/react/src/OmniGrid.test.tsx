@@ -33,6 +33,17 @@ function renderGrid(props: GridProps<Row>): string {
 }
 
 describe("OmniGrid sizing", () => {
+    it("leaves a column header blank when it is omitted", () => {
+        const html: string = renderGrid({
+            columns: [{ id: "actions", width: 40 }],
+            data: [{ id: "row" }],
+            height: 480,
+        });
+
+        expect(html).toContain('class="omnigrid-header-label"');
+        expect(html).not.toContain(">actions<");
+    });
+
     it("fills the parent by default", () => {
         const html: string = renderGrid({ columns, data });
 

@@ -34,6 +34,8 @@ interface CellPane<T> {
     width: number | null;
     justify: string | null;
     appliedStyleKeys: string[];
+    flashKey: string | null;
+    flashTimestamp: number | undefined;
 }
 
 /**
@@ -381,6 +383,8 @@ export class PooledRowPane<T> {
             width: null,
             justify: null,
             appliedStyleKeys: [],
+            flashKey: null,
+            flashTimestamp: undefined,
         };
 
         element.addEventListener("click", (event: MouseEvent) => {
@@ -417,19 +421,21 @@ export class PooledRowPane<T> {
 
     private applyCellPresentation(cell: CellPane<T>, cellInfo: PooledCellRenderInfo<T>): void {
         const cellClasses = this.callbacks.resolveCellClasses(cellInfo);
+        const flashTimestamp: number | undefined = this.callbacks.resolveCellFlashTimestamp(cellInfo);
+        const flashKey: string = `${cellInfo.rowId}:${cellInfo.column.id}`;
 
-        // When a cell is re-flashed, the CSS class is the same
-        // (omnigrid-cell-flashed) so the selector matches continuously and
-        // the browser does not restart the animation. Reset it imperatively:
-        // remove the flash class, force a reflow, then apply the new one.
         const hasFlashClass = cell.element.classList.contains("omnigrid-cell-flashed");
         const nextHasFlashClass = /omnigrid-cell-flashed/.test(cellClasses ?? "");
-        if (hasFlashClass && nextHasFlashClass) {
+        const isNewFlash: boolean =
+            nextHasFlashClass && flashTimestamp !== undefined && (cell.flashKey !== flashKey || cell.flashTimestamp !== flashTimestamp);
+        if (hasFlashClass && isNewFlash) {
             cell.element.classList.remove("omnigrid-cell-flashed");
             cell.element.offsetHeight; // force reflow
         }
 
         cell.element.className = cellClasses ?? "";
+        cell.flashKey = nextHasFlashClass && flashTimestamp !== undefined ? flashKey : null;
+        cell.flashTimestamp = nextHasFlashClass ? flashTimestamp : undefined;
 
         for (const key of cell.appliedStyleKeys) cell.element.style.removeProperty(cssPropertyName(key));
         cell.appliedStyleKeys.length = 0;

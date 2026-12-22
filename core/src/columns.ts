@@ -38,7 +38,7 @@ export function inferColumns<T>(
     data: T[] | null | undefined,
     getColumnHeader?: (field: string) => string,
     autoColumnHeaderMode: AutoColumnHeaderMode = "as-is",
-): ColumnLeafDef<T>[] {
+): Array<ColumnLeafDef<T> & { header: string }> {
     const firstRow: T | undefined | null = data?.[0];
     if (firstRow === null || typeof firstRow !== "object") return [];
 

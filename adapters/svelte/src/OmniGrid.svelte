@@ -102,6 +102,8 @@
         content: HTMLDivElement;
         snippet: MountedSnippet<CellRenderParams<T>> | null;
         groupSnippet: MountedSnippet<GroupRowRenderParams<T>> | null;
+        flashKey: string | null;
+        flashTimestamp: number | undefined;
     }
 
     interface ResolvedCellContent<T> {
@@ -120,6 +122,8 @@
         pool: DomPool<unknown> | null;
         revision: number;
         data: unknown[] | null;
+        scrollTop: number;
+        animationPositions: Map<RowId, number> | null;
         columnsKey: string;
     }
 
@@ -162,6 +166,7 @@
         ...directOptions
     }: OmniGridProps<T> = $props();
     let options: Omit<SvelteGridOptions<T>, "onGridReady"> = $derived({ ...optionsProp, ...directOptions });
+    let suppressRowHoverHighlight: boolean = $derived(options.suppressRowHoverHighlight ?? false);
     let suppressColumnBorders: boolean = $derived(options.suppressColumnBorders ?? false);
     let sizingMode: GridSizingMode = $derived(sizingModeProp ?? (height !== undefined ? "fixed" : "fill"));
     let cellFlashDurationMs: number | false = $derived.by(() => {
@@ -227,9 +232,45 @@
     let refreshPopup: (() => void) | null = null;
 
     const layers: { left: PoolLayer<T>; center: PoolLayer<T>; right: PoolLayer<T> } = {
-        left: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
-        center: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
-        right: { rowsLayer: null, columns: [], viewportData: null, originX: 0, width: 0, pool: null, revision: -1, data: null, columnsKey: "" },
+        left: {
+            rowsLayer: null,
+            columns: [],
+            viewportData: null,
+            originX: 0,
+            width: 0,
+            pool: null,
+            revision: -1,
+            data: null,
+            scrollTop: 0,
+            animationPositions: null,
+            columnsKey: "",
+        },
+        center: {
+            rowsLayer: null,
+            columns: [],
+            viewportData: null,
+            originX: 0,
+            width: 0,
+            pool: null,
+            revision: -1,
+            data: null,
+            scrollTop: 0,
+            animationPositions: null,
+            columnsKey: "",
+        },
+        right: {
+            rowsLayer: null,
+            columns: [],
+            viewportData: null,
+            originX: 0,
+            width: 0,
+            pool: null,
+            revision: -1,
+            data: null,
+            scrollTop: 0,
+            animationPositions: null,
+            columnsKey: "",
+        },
     };
     const spanCache: RowSpanCache<T> = {
         revision: -1,
@@ -254,6 +295,7 @@
     let scrollSample: ScrollSample = { top: 0, left: 0, time: 0, velocity: 0 };
     let previousGroupViews: ViewportData<T>["columnGroups"] = [];
     const boundRows: WeakMap<object, PooledRow<unknown>> = new WeakMap();
+    const rowAnimations: Map<HTMLDivElement, Animation> = new Map();
     const rowResizeObservers: WeakMap<object, ResizeObserver> = new WeakMap();
     const rowMeasureVersions: WeakMap<object, number> = new WeakMap();
     const appliedRowStyleKeys: WeakMap<object, string[]> = new WeakMap();
@@ -411,6 +453,36 @@
             element.classList.add("omnigrid-row-hover");
             updateRowHoverClasses(row.index, true);
         }
+    }
+
+    function cancelRowAnimation(element: HTMLDivElement): void {
+        const animation: Animation | undefined = rowAnimations.get(element);
+        if (!animation) return;
+        rowAnimations.delete(element);
+        animation.cancel();
+    }
+
+    function cancelRowAnimations(): void {
+        const animations: Array<[HTMLDivElement, Animation]> = Array.from(rowAnimations.entries());
+        rowAnimations.clear();
+        for (const [_element, animation] of animations) animation.cancel();
+    }
+
+    function animateRowFrom(element: HTMLDivElement, previousOffsetY: number, currentOffsetY: number): void {
+        cancelRowAnimation(element);
+        const deltaY: number = previousOffsetY - currentOffsetY;
+        if (Math.abs(deltaY) < 1 || typeof element.animate !== "function") return;
+
+        const animation: Animation = element.animate(
+            [{ translate: `0px ${deltaY}px` }, { translate: "0px 0px" }],
+            { duration: 180, easing: "ease-out" },
+        );
+        rowAnimations.set(element, animation);
+        const clearAnimation = (): void => {
+            if (rowAnimations.get(element) === animation) rowAnimations.delete(element);
+        };
+        animation.onfinish = clearAnimation;
+        animation.oncancel = clearAnimation;
     }
 
     function isScaleUpdatableSelectionPlugin(plugin: GridPlugin<T>): plugin is ScaleUpdatableSelectionPlugin<T> {
@@ -1461,7 +1533,11 @@
                     };
                     element.style.height = `${row.height}px`;
                     element.style.width = `${row.width}px`;
-                    element.style.transform = `translate3d(0, ${row.offsetY - currentScrollTop}px, 0)`;
+                    cancelRowAnimation(element);
+                    const currentOffsetY: number = row.offsetY - currentScrollTop;
+                    element.style.transform = `translate3d(0, ${currentOffsetY}px, 0)`;
+                    const previousOffsetY: number | undefined = layer.animationPositions?.get(row.rowId);
+                    if (previousOffsetY !== undefined) animateRowFrom(element, previousOffsetY, currentOffsetY);
                     appliedRowStyleKeys.set(host, applyStyles(element, rowStyle));
 
                     const columns = layer.columns;
@@ -1480,17 +1556,34 @@
                             const content: HTMLDivElement = document.createElement("div");
                             content.className = "omnigrid-cell-content";
                             cell.appendChild(content);
-                            pooledCell = { element: cell, content, snippet: null, groupSnippet: null };
+                            pooledCell = {
+                                element: cell,
+                                content,
+                                snippet: null,
+                                groupSnippet: null,
+                                flashKey: null,
+                                flashTimestamp: undefined,
+                            };
                             cells[index] = pooledCell;
                         }
                         const cell: HTMLDivElement = pooledCell.element;
                         const hadFlashClass: boolean = cell.classList.contains("omnigrid-cell-flashed");
+                        const flashKey: string = `${row.rowId}:${layout.column.id}`;
+                        const flashTimestamp: number | undefined =
+                            layout.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(flashKey);
+                        const isFlashed: boolean =
+                            cellFlashDurationMs !== false &&
+                            flashTimestamp !== undefined &&
+                            Date.now() - flashTimestamp <= cellFlashDurationMs;
+                        const preserveFlash: boolean =
+                            hadFlashClass && isFlashed && pooledCell.flashKey === flashKey && pooledCell.flashTimestamp === flashTimestamp;
+                        const restartFlash: boolean = hadFlashClass && isFlashed && !preserveFlash;
                         for (const property of appliedCellStyleKeys.get(cell) ?? []) {
                             cell.style.removeProperty(property);
                         }
                         cell.setAttribute("role", "cell");
                         cell.dataset.columnId = layout.column.id;
-                        cell.className = "";
+                        cell.className = preserveFlash ? "omnigrid-cell-flashed" : "";
                         cell.style.position = "absolute";
                         cell.style.top = "0";
                         const covered: boolean = spanLayout?.spans[index]?.covered ?? false;
@@ -1500,6 +1593,8 @@
                             pooledCell.groupSnippet?.dispose();
                             pooledCell.groupSnippet = null;
                             pooledCell.content.replaceChildren();
+                            pooledCell.flashKey = null;
+                            pooledCell.flashTimestamp = undefined;
                             cell.style.left = `${OFFSCREEN_X}px`;
                             cell.style.width = "0px";
                             cell.style.padding = "";
@@ -1518,12 +1613,6 @@
 
                         renderPooledCellContent(pooledCell, row, layout.column);
                         const cellData: T = getLeafData(row.data) as T;
-                        const flashTimestamp: number | undefined =
-                            layout.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(`${row.rowId}:${layout.column.id}`);
-                        const isFlashed: boolean =
-                            cellFlashDurationMs !== false &&
-                            flashTimestamp !== undefined &&
-                            Date.now() - flashTimestamp <= cellFlashDurationMs;
                         const cellParams: CellRenderParams<T> = {
                             id: row.rowId,
                             index: row.index,
@@ -1539,8 +1628,10 @@
                                 ? `${baseCellClass} omnigrid-cell-flashed`
                                 : "omnigrid-cell-flashed"
                             : baseCellClass;
-                        if (hadFlashClass && isFlashed) cell.offsetHeight;
+                        if (restartFlash) cell.offsetHeight;
                         if (cellClass) cell.classList.add(...cellClass.split(/\s+/).filter(Boolean));
+                        pooledCell.flashKey = isFlashed ? flashKey : null;
+                        pooledCell.flashTimestamp = isFlashed ? flashTimestamp : undefined;
                         cell.style.padding = "";
                         appliedCellStyleKeys.set(cell, applyStyles(cell, resolveCellStyle(layout.column, cellParams, presentation.style)));
                         applyCellWrapStyles(cell, pooledCell.content, layout.column);
@@ -1556,6 +1647,7 @@
                     (host as HTMLDivElement).style.transform = `translate3d(0, ${offsetY - currentScrollTop}px, 0)`;
                 },
                 recycleRow: (host: object): void => {
+                    cancelRowAnimation(host as HTMLDivElement);
                     boundRows.delete(host);
                     rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
                     const element: HTMLDivElement = host as HTMLDivElement;
@@ -1679,7 +1771,7 @@
                 cell.style.width = `${segment.width}px`;
                 cell.style.height = `${rowHeight}px`;
 
-                const label: unknown = group.headerRenderer ? group.headerRenderer(group) : (group.header ?? group.id);
+                const label: unknown = group.headerRenderer ? group.headerRenderer(group) : (group.header ?? "");
                 if (isSnippet<ColumnDef<T>>(label)) {
                     headerSnippetMounts.push(mountSnippet(cell, label, group));
                 } else {
@@ -1776,7 +1868,8 @@
                 }
             }
             const groupColumnRole = getGroupColumnRole(column, state.groupBy, state.groupColumnMode);
-            const defaultHeader: unknown = groupColumnRole.isGroupColumn && state.groupColumnMode === "single" ? state.groupColumnHeader : column.header;
+            const defaultHeader: unknown =
+                groupColumnRole.isGroupColumn && state.groupColumnMode === "single" ? state.groupColumnHeader : (column.header ?? "");
             const label: unknown = column.headerRenderer ? column.headerRenderer(column) : defaultHeader;
             const headerMain: HTMLDivElement = document.createElement("div");
             headerMain.className = "omnigrid-header-main";
@@ -2030,6 +2123,7 @@
     function destroyPoolLayer(layer: PoolLayer<T>): void {
         if (layer.pool) {
             for (const host of layer.pool.getHosts()) {
+                cancelRowAnimation(host as HTMLDivElement);
                 rowResizeObservers.get(host)?.disconnect();
                 rowResizeObservers.delete(host);
                 rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
@@ -2069,6 +2163,17 @@
 
         const columnsKey: string = JSON.stringify(layer.columns.map((item) => [item.column.id, item.offset, item.width]));
         if (!layer.pool) layer.pool = createPool(layer);
+        const processedChanged: boolean = layer.data !== null && layer.data !== data;
+        const animationPositions: Map<RowId, number> | null =
+            options.animateRows && !synchronous && processedChanged
+                ? new Map(
+                      layer.pool.getHosts().flatMap((host): Array<[RowId, number]> => {
+                          const row: PooledRow<unknown> | undefined = boundRows.get(host);
+                          return row ? [[row.rowId, row.offsetY - layer.scrollTop]] : [];
+                      }),
+                  )
+                : null;
+        layer.animationPositions = animationPositions;
         if (layer.revision !== grid.getRevision() || layer.data !== data) {
             layer.pool.invalidate();
             layer.revision = grid.getRevision();
@@ -2096,6 +2201,8 @@
                 }
             }
         }
+        layer.animationPositions = null;
+        layer.scrollTop = scrollTop;
     }
 
     function refreshVisibleCells(columnIds?: ReadonlySet<string>): void {
@@ -2264,6 +2371,7 @@
     }
 
     function handleScroll(): void {
+        if (options.animateRows) cancelRowAnimations();
         const top: number = verticalViewport.scrollTop;
         const left: number = horizontalViewport.scrollLeft;
         const now: number = performance.now();
@@ -2309,6 +2417,10 @@
         return grid.on("cellsRefresh", ({ columnIds }) => {
             refreshVisibleCells(columnIds ? new Set<string>(columnIds) : undefined);
         });
+    });
+
+    $effect(() => {
+        if (!options.animateRows) cancelRowAnimations();
     });
 
     $effect(() => {
@@ -2900,7 +3012,12 @@
     });
 </script>
 
-<div bind:this={rootElement} class="omnigrid-root omnigrid-adapter-svelte {className}{suppressColumnBorders ? ' omnigrid-no-column-borders' : ''}" style={rootStyle}>
+<div
+    bind:this={rootElement}
+    class="omnigrid-root omnigrid-adapter-svelte {className}{suppressColumnBorders ? ' omnigrid-no-column-borders' : ''}"
+    class:omnigrid-no-row-hover={suppressRowHoverHighlight}
+    style={rootStyle}
+>
     <div class="omnigrid-layout" style={layoutStyle}>
         <div bind:this={topSlot} class="omnigrid-slot omnigrid-slot-top" style="display: none;"></div>
         <div class="omnigrid-layout-body" style="min-height: 0;">
