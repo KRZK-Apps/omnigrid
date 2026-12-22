@@ -60,6 +60,7 @@ export interface PooledRowCallbacks<T> {
     resolveRowClasses(row: import("@omnigrid/core").PooledRow<T>): string | undefined;
     resolveRowStyle(row: import("@omnigrid/core").PooledRow<T>): import("@omnigrid/core").RowStyle | undefined;
     resolveCellClasses(cellInfo: PooledCellRenderInfo<T>): string | undefined;
+    resolveCellFlashTimestamp(cellInfo: PooledCellRenderInfo<T>): number | undefined;
     resolveCellStyle(cellInfo: PooledCellRenderInfo<T>): import("@omnigrid/core").RowStyle | undefined;
     onRowClick(row: import("@omnigrid/core").PooledRow<T>, modifiers: PooledRowModifiers): void;
     onRowHover(row: import("@omnigrid/core").PooledRow<T>, hovered: boolean): void;

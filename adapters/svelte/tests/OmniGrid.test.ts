@@ -20,6 +20,44 @@ interface Row {
 }
 
 describe("OmniGrid", () => {
+    it("suppresses row hover highlighting when configured", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                columns: [{ id: "name", field: "name", header: "Name", width: 220 }],
+                data: [{ id: 1, name: "Ada" }],
+                suppressRowHoverHighlight: true,
+            },
+        });
+
+        try {
+            flushSync();
+            const root: HTMLElement | null = target.querySelector(".omnigrid-root");
+            expect(root?.classList.contains("omnigrid-no-row-hover")).toBe(true);
+        } finally {
+            await unmount(component);
+        }
+    });
+
+    it("leaves the header blank when it is omitted", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                columns: [{ id: "actions", width: 40 }],
+                data: [{ id: 1, name: "Ada" }],
+            },
+        });
+
+        try {
+            flushSync();
+            expect(target.querySelector('[role="columnheader"]')?.textContent).toBe("");
+        } finally {
+            await unmount(component);
+        }
+    });
+
     it("renders a bounded row pool and updates it on a large native scroll jump", async () => {
         const target: HTMLDivElement = document.createElement("div");
         const rows: Row[] = Array.from({ length: 100_000 }, (_value: undefined, index: number) => ({
@@ -317,6 +355,12 @@ describe("OmniGrid", () => {
     });
 
     it("flashes updated cells when cellFlash is enabled", async () => {
+        interface FlashRow {
+            id: number;
+            salary: number;
+            complaints: number;
+        }
+
         const target: HTMLDivElement = document.createElement("div");
         const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
         const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
@@ -333,20 +377,21 @@ describe("OmniGrid", () => {
             },
         });
 
-        const exposed: { grid: GridApi<Row> | null } = { grid: null };
-        const component = mount(OmniGrid<Row>, {
+        const exposed: { grid: GridApi<FlashRow> | null } = { grid: null };
+        const component = mount(OmniGrid<FlashRow>, {
             target,
             props: {
                 options: {
                     columns: [
                         { id: "id", field: "id", header: "ID", width: 100 },
-                        { id: "name", field: "name", header: "Name", width: 220 },
+                        { id: "salary", field: "salary", header: "Salary", width: 220 },
+                        { id: "complaints", field: "complaints", header: "Complaints", width: 220 },
                     ],
-                    data: [{ id: 1, name: "Ada" }],
-                    getRowId: (row: Row) => row.id,
+                    data: [{ id: 1, salary: 1000, complaints: 0 }],
+                    getRowId: (row: FlashRow) => row.id,
                     cellFlash: true,
                 },
-                onGridReady: (grid: GridApi<Row>) => {
+                onGridReady: (grid: GridApi<FlashRow>) => {
                     exposed.grid = grid;
                 },
             },
@@ -354,18 +399,35 @@ describe("OmniGrid", () => {
 
         try {
             flushSync();
-            const grid: GridApi<Row> =
+            const grid: GridApi<FlashRow> =
                 exposed.grid ??
                 (() => {
                     throw new Error("Grid instance was not exposed by the component");
                 })();
-            grid.applyTransaction({ update: [{ id: 1, name: "Grace" }] });
+            grid.applyTransaction({ update: [{ id: 1, salary: 1100, complaints: 0 }] });
             flushSync();
 
-            const flashedCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="name"]');
-            const unchangedCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="id"]');
-            expect(flashedCell?.classList.contains("omnigrid-cell-flashed")).toBe(true);
+            const salaryCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="salary"]');
+            const unchangedCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="complaints"]');
+            if (!salaryCell) throw new Error("Salary cell was not rendered");
+            let salaryFlashReflows: number = 0;
+            Object.defineProperty(salaryCell, "offsetHeight", {
+                configurable: true,
+                get(): number {
+                    salaryFlashReflows += 1;
+                    return 0;
+                },
+            });
+            expect(salaryCell.classList.contains("omnigrid-cell-flashed")).toBe(true);
             expect(unchangedCell?.classList.contains("omnigrid-cell-flashed")).toBe(false);
+
+            grid.applyTransaction({ update: [{ id: 1, salary: 1100, complaints: 1 }] });
+            flushSync();
+
+            const complaintsCell: HTMLElement | null = target.querySelector('[role="cell"][data-column-id="complaints"]');
+            expect(salaryCell.classList.contains("omnigrid-cell-flashed")).toBe(true);
+            expect(complaintsCell?.classList.contains("omnigrid-cell-flashed")).toBe(true);
+            expect(salaryFlashReflows).toBe(0);
             expect(target.querySelector<HTMLElement>(".omnigrid-root")?.style.getPropertyValue("--omnigrid-flash-duration")).toBe("1000ms");
         } finally {
             await unmount(component);
