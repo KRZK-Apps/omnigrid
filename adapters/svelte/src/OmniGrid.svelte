@@ -284,6 +284,7 @@
     };
     let headerColumnsKey: string = "";
     let previousHeaderColumnDefinitions: GridState<T>["columns"] | null = null;
+    let previousSelectionState: unknown;
     let currentScrollTop: number = 0;
     let frameId: number = 0;
     let heightFlushFrameId: number = 0;
@@ -2044,6 +2045,8 @@
             columns: columns.map((item) => [item.column.id, item.offset, item.width, item.column.header, item.column.sortState]),
             groups: viewportData.columnGroups.map((view) => [view.group.id, view.group.header, view.startIndex, view.endIndex, view.depth]),
         });
+        const selectionState: unknown = (grid.getState() as GridState<T> & { selection?: unknown }).selection;
+        const selectionStateChanged: boolean = selectionState !== previousSelectionState;
         const currentHeaderRenderers: Array<ColumnLeafDef<T>["headerRenderer"]> = columns.map((item) => item.column.headerRenderer);
         const currentGroupHeaderRenderers: Array<ColumnGroupDef<T>["headerRenderer"]> = viewportData.columnGroups.map((view) => view.group.headerRenderer);
         const renderersChanged: boolean =
@@ -2061,9 +2064,18 @@
                     view.depth !== previousView.depth
                 );
             });
-        if (key === headerColumnsKey && !columnDefinitionsChanged && !renderersChanged && !groupDefinitionsChanged && !headerExtensionsChanged) return;
+        if (
+            key === headerColumnsKey &&
+            !columnDefinitionsChanged &&
+            !renderersChanged &&
+            !groupDefinitionsChanged &&
+            !headerExtensionsChanged &&
+            !selectionStateChanged
+        )
+            return;
 
         headerColumnsKey = key;
+        previousSelectionState = selectionState;
         previousHeaderColumnDefinitions = currentColumnDefinitions;
         headerExtensionsSnapshot = currentHeaderExtensions;
         previousHeaderRenderers = currentHeaderRenderers;
@@ -2253,11 +2265,12 @@
         const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
         const width: number = measureHorizontalViewportWidth(scrollbarWidth);
         const headerHeight: number = grid.getState().headerRowHeight * (grid.getViewportData().headerRowCount + 1);
-        const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
+        const viewportHeight: number = horizontalViewport.clientHeight;
+        const bodyHeight: number = Math.max(0, viewportHeight - headerHeight);
         const scrollTop: number = verticalViewport.scrollTop;
         const scrollLeft: number = horizontalViewport.scrollLeft;
 
-        grid.setViewport({ width, height, scrollTop, scrollLeft });
+        grid.setViewport({ width, height: viewportHeight, scrollTop, scrollLeft });
         currentScrollTop = scrollTop;
 
         const viewportData: ViewportData<T> = grid.getViewportData();
@@ -2266,7 +2279,7 @@
             hasOverlay && state.overlay.blockScroll ? "hidden" : needsHorizontalScroll ? "auto" : "hidden";
         const autoViewportHeight: number = Math.min(viewportData.totalHeight + headerHeight, AUTO_HEIGHT_MAX);
         const verticalScrollportHeight: number =
-            sizingMode === "auto" ? Math.min(viewportData.totalHeight, AUTO_HEIGHT_MAX - headerHeight) : height;
+            sizingMode === "auto" ? Math.min(viewportData.totalHeight, AUTO_HEIGHT_MAX - headerHeight) : bodyHeight;
         if (sizingMode === "auto") {
             horizontalViewport.style.height = `${autoViewportHeight}px`;
             horizontalViewport.style.minHeight = `${Math.min(headerHeight + minHeight * state.rowHeight, AUTO_HEIGHT_MAX)}px`;
@@ -2280,7 +2293,7 @@
         const scrollableWidth: number = Math.max(0, viewportData.totalWidth - leftWidth - rightWidth);
         const centerWidth: number = Math.max(scrollableWidth, width - leftWidth - rightWidth);
         const contentWidth: number = leftWidth + centerWidth + rightWidth;
-        const rowHeight: string = `${height}px`;
+        const rowHeight: string = `${bodyHeight}px`;
 
         layers.left.rowsLayer = leftRowsLayer;
         layers.left.columns = viewportData.pinnedLeftColumns;
@@ -2359,8 +2372,7 @@
         verticalViewport.style.display = hasOverlay ? "none" : "block";
         const scrollbarWidth: number = hasOverlay ? 0 : Math.max(0, verticalViewport.offsetWidth - verticalViewport.clientWidth);
         const width: number = measureHorizontalViewportWidth(scrollbarWidth);
-        const headerHeight: number = state.headerRowHeight * (grid.getViewportData().headerRowCount + 1);
-        const height: number = Math.max(0, horizontalViewport.clientHeight - headerHeight);
+        const height: number = horizontalViewport.clientHeight;
         grid.setViewport({ width, height });
         syncPool();
     }
@@ -2726,7 +2738,7 @@
             const overflowTarget: HTMLElement | null =
                 nestedTruncation && isOverflowed(nestedTruncation) ? nestedTruncation : isOverflowed(content) ? content : null;
             const text: string = content.textContent ?? "";
-            if (!overflowTarget || !text) {
+            if (!overflowTarget || !text.trim()) {
                 dismissTooltip();
                 return;
             }

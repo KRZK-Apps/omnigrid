@@ -24,42 +24,41 @@ development), and optional behavior ships as plugins. Free **Base** plugins are 
 
 ## Packages in this repository
 
-| Package                           | Description                                                                       |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| **Core**                          |                                                                                   |
-| `@omnigrid/core`                  | Headless engine: state store, events, data pipeline, virtualization, slots, icons |
-| **Adapters**                      |                                                                                   |
-| `@omnigrid/react`                 | React adapter/renderer (DOM layer)                                                |
-| `@omnigrid/svelte`                | Early Svelte 5 adapter with initial virtualized grid renderer                     |
-| **Plugins**                       |                                                                                   |
-| `@omnigrid/sorting-plugin`        | Column sorting (single + multi)                                                   |
-| `@omnigrid/selection-plugin`      | Row/cell selection, checkbox column                                               |
-| `@omnigrid/pagination-plugin`     | Client/server pagination, pager in a slot                                         |
-| `@omnigrid/resize-plugin`         | Column resize                                                                     |
-| `@omnigrid/column-reorder-plugin` | Drag-and-drop column reordering                                                   |
-| `@omnigrid/grouping-plugin`       | Row grouping                                                                      |
-| `@omnigrid/quick-filter-plugin`   | Quick search input mounted into a slot                                            |
-| `@omnigrid/column-filter-plugin`  | Column filter popup menu                                                          |
-| `@omnigrid/aggregation-plugin`    | Aggregation                                                                       |
-| **Style & themes**                |                                                                                   |
-| `@omnigrid/style`                 | Required structural CSS                                                           |
-| `@omnigrid/default-theme`         | Default light/dark colors                                                         |
-| `@omnigrid/mint-theme`            | Mint light/dark colors                                                            |
+| Package                                                 | Description                                                                       |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Core**                                                |                                                                                   |
+| `@omnigrid/core`                                        | Headless engine: state store, events, data pipeline, virtualization, slots, icons |
+| **Adapters**                                            |                                                                                   |
+| `@omnigrid/react`                                       | React adapter/renderer (DOM layer)                                                |
+| `@omnigrid/svelte`                                      | Early Svelte 5 adapter with initial virtualized grid renderer                     |
+| **Plugins**                                             |                                                                                   |
+| `@omnigrid/sorting-plugin`                              | Column sorting (single + multi)                                                   |
+| `@omnigrid/selection-plugin`                            | Row/cell selection, checkbox column                                               |
+| `@omnigrid/pagination-plugin`                           | Client/server pagination, pager in a slot                                         |
+| `@omnigrid/resize-plugin`                               | Column resize                                                                     |
+| `@omnigrid/column-reorder-plugin`                       | Drag-and-drop column reordering                                                   |
+| `@omnigrid/grouping-plugin`                             | Row grouping                                                                      |
+| `@omnigrid/quick-filter-plugin`                         | Quick search input mounted into a slot                                            |
+| `@omnigrid/column-filter-plugin`                        | Column filter popup menu                                                          |
+| `@omnigrid/aggregation-plugin`                          | Aggregation                                                                       |
+| **Style & themes**                                      |                                                                                   |
+| `@omnigrid/style`                                       | Required structural CSS                                                           |
+| `@omnigrid/default-theme`                               | Default light/dark colors                                                         |
+| `@omnigrid/mint-theme`                                  | Mint light/dark colors                                                            |
+| [Theme Builder](https://omnigrid.cc/demo/theme-builder) |                                                                                   |
 
-> Commercial **Pro** plugins (`@omnigrid/infinite-scroll-plugin`, `@omnigrid/tree-data-plugin`, …) are distributed under a commercial license from a separate private repository. See [`LICENSE.PRO.md`](LICENSE.PRO.md).
+> Commercial **Pro** plugins (`@omnigrid/infinite-scroll-plugin`, `@omnigrid/tree-data-plugin`, …) are distributed under a commercial license from a separate repository. See [`LICENSE.PRO.md`](LICENSE.PRO.md).
 
-## Install
+## Install (React)
 
 ```bash
-# Headless core only
-npm install @omnigrid/core
 # React grid (pulls in core + style + default theme automatically)
 npm install @omnigrid/react
 # Optional plugins / themes
 npm install @omnigrid/<plugin/theme>
 ```
 
-## Quick start — React
+## Quick start (React)
 
 ```tsx
 import { useMemo } from "react";
@@ -77,27 +76,9 @@ const sorting = useMemo(() => new SortingPlugin<Row>(), []); // one instance per
 />;
 ```
 
-## Quick start — Core (headless)
+[Quick start React](https://omnigrid.cc/demo/react/quick-start)
 
-```ts
-import { Grid } from "@omnigrid/core";
-import type { ColumnDef } from "@omnigrid/core";
-import { SelectionPlugin } from "@omnigrid/selection-plugin";
-
-const columns: ColumnDef<Row>[] = [{ id: "name", field: "name", header: "Name", width: 220, sortable: true }];
-
-const grid = new Grid<Row>({
-    data: rows,
-    columns,
-    getRowId: (row) => row.id,
-    plugins: [new SelectionPlugin<Row>()],
-});
-
-grid.on("rowClick", (event) => console.log(event.id));
-grid.setViewport({ width: 800, height: 400 }); // adapter feeds geometry
-const viewport = grid.getViewportData(); // virtualized window + offsets
-grid.destroy();
-```
+[Quick start Svelte](https://omnigrid.cc/demo/svelte/quick-start)
 
 ## Documentation
 
@@ -113,10 +94,10 @@ grid.destroy();
 
 ## Templates
 
-| Template                                                                                              | Description                                                                                     |
-| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [Next.js Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-nextjs-admin-dashboard)     | A Next.js admin starter featuring a virtualized user grid, pinned columns, and row actions.     |
-| [Svelte Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-svelte-admin-dashboard)       | A SvelteKit admin starter featuring a virtualized user grid, pinned columns, and row actions.   |
+| Template                                                                                         | Description                                                                                   |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| [Next.js Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-nextjs-admin-dashboard) | A Next.js admin starter featuring a virtualized user grid, pinned columns, and row actions.   |
+| [Svelte Admin Dashboard](https://github.com/KRZK-Apps/omnigrid-template-svelte-admin-dashboard)  | A SvelteKit admin starter featuring a virtualized user grid, pinned columns, and row actions. |
 
 ## Links
 

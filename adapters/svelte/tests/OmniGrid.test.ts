@@ -4,6 +4,7 @@ import {
     type CheckboxControl,
     type GridApi,
     type GridPlugin,
+    type GridState,
     type HeaderRenderParams,
     type RowId,
     type RowRenderParams,
@@ -53,6 +54,41 @@ describe("OmniGrid", () => {
         try {
             flushSync();
             expect(target.querySelector('[role="columnheader"]')?.textContent).toBe("");
+        } finally {
+            await unmount(component);
+        }
+    });
+
+    it("does not show a tooltip for whitespace-only cell content", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                columns: [
+                    {
+                        id: "name",
+                        field: "name",
+                        header: "Name",
+                        width: 80,
+                        cellRenderer: (): string => "  ",
+                    },
+                ],
+                data: [{ id: 1, name: "Ada" }],
+            },
+        });
+
+        try {
+            flushSync();
+            const cellContent: HTMLElement | null = target.querySelector(".omnigrid-cell-content");
+            if (!cellContent) throw new Error("Cell content was not rendered");
+            Object.defineProperty(cellContent, "scrollWidth", { configurable: true, value: 120 });
+            Object.defineProperty(cellContent, "clientWidth", { configurable: true, value: 80 });
+
+            cellContent.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, clientX: 10, clientY: 10 }));
+            flushSync();
+
+            const tooltip: HTMLElement | null = document.body.querySelector(".omnigrid-cell-tooltip");
+            expect(tooltip?.style.display).toBe("none");
         } finally {
             await unmount(component);
         }
@@ -224,6 +260,92 @@ describe("OmniGrid", () => {
             expect(inputs[1]?.closest<HTMLElement>('[role="cell"]')?.style.justifyContent).toBe("center");
             inputs[0]?.click();
             expect(changeCount).toBe(1);
+        } finally {
+            await unmount(component);
+            if (originalClientWidth) {
+                Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+            } else {
+                delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+            }
+            if (originalClientHeight) {
+                Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+            } else {
+                delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+            }
+        }
+    });
+
+    it("refreshes header checkbox state when selection changes", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const selectedRow: Row = { id: 1, name: "Ada" };
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+        const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 640 : 0;
+            },
+        });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                return this.matches(".omnigrid-horizontal-viewport") ? 360 : 0;
+            },
+        });
+
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    columns: [
+                        {
+                            id: "selection",
+                            headerRenderer: (): CheckboxControl => ({
+                                type: "@omnigrid/checkbox",
+                                checked:
+                                    (exposed.grid?.getState() as (GridState<Row> & { selection?: { selectedRowIds: RowId[] } }) | undefined)
+                                        ?.selection?.selectedRowIds.includes(selectedRow.id) ?? false,
+                                indeterminate: false,
+                                disabled: false,
+                                ariaLabel: "Select all rows",
+                                onChange: (): void => {},
+                            }),
+                            width: 40,
+                        },
+                        { id: "name", field: "name", header: "Name", width: 220 },
+                    ],
+                    data: [selectedRow],
+                    getRowId: (row: Row) => row.id,
+                },
+                onGridReady: (grid: Grid<Row>) => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const headerCheckbox: HTMLInputElement | null = target.querySelector('[role="columnheader"] input[type="checkbox"]');
+            expect(headerCheckbox?.checked).toBe(false);
+
+            const grid: Grid<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid instance was not exposed by the component");
+                })();
+            grid.setState(
+                (previous) =>
+                    ({
+                        ...previous,
+                        selection: { selectedRowIds: [selectedRow.id], selectedRows: [selectedRow] },
+                    }) as GridState<Row>,
+                { structural: false },
+            );
+            grid.refreshCells(["selection"]);
+            flushSync();
+
+            expect(target.querySelector<HTMLInputElement>('[role="columnheader"] input[type="checkbox"]')?.checked).toBe(true);
         } finally {
             await unmount(component);
             if (originalClientWidth) {
@@ -657,6 +779,61 @@ describe("OmniGrid", () => {
             expect(selectionColumnWidths).toEqual([60, 80]);
         } finally {
             await unmount(component);
+        }
+    });
+
+    it("reports the full grid height to core, including the header", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const originalClientWidth: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+        const originalClientHeight: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                if (this.matches(".omnigrid-horizontal-viewport")) return 640;
+                if (this.matches(".omnigrid-vertical-scrollport")) return 16;
+                return 0;
+            },
+        });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get(this: HTMLElement): number {
+                if (this.matches(".omnigrid-horizontal-viewport")) return 360;
+                if (this.matches(".omnigrid-vertical-scrollport")) return 320;
+                return 0;
+            },
+        });
+
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    columns: [{ id: "name", field: "name", header: "Name", width: 220 }],
+                    data: [{ id: 1, name: "Ada" }],
+                    getRowId: (row: Row) => row.id,
+                },
+                height: 360,
+                onGridReady: (grid: Grid<Row>) => {
+                    exposed.grid = grid;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            expect(exposed.grid?.getState().viewport.height).toBe(360);
+        } finally {
+            await unmount(component);
+            if (originalClientWidth) {
+                Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+            } else {
+                delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+            }
+            if (originalClientHeight) {
+                Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+            } else {
+                delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+            }
         }
     });
 
