@@ -1,5 +1,9 @@
 import type { ColumnLeafDef, Range, VirtualItem } from "./types.js";
 
+
+
+
+
 export interface VirtualizerOptions {
     rowHeight: number;
     /** Fallback height for unmeasured rows in variable-height mode. */
@@ -328,7 +332,11 @@ export class Virtualizer<T> {
 
         // Same data, position, and window size: return the previously computed
         // range (handles StrictMode double-render and redundant re-renders).
-        if (scrollTop === this.lastScrollTop && count === this.lastRowCount && viewportHeight === this.lastRowViewportHeight) {
+        if (
+            scrollTop === this.lastScrollTop &&
+            count === this.lastRowCount &&
+            viewportHeight === this.lastRowViewportHeight
+        ) {
             return this.lastRowRange ?? windowed;
         }
 
@@ -401,7 +409,10 @@ export class Virtualizer<T> {
             return windowed;
         }
         const prevVisibleStart: number = this.heights.findStart(count, Math.max(0, previousTop));
-        const prevVisibleEnd: number = this.heights.findEnd(count, Math.max(0, previousTop) + Math.max(0, viewportHeight));
+        const prevVisibleEnd: number = this.heights.findEnd(
+            count,
+            Math.max(0, previousTop) + Math.max(0, viewportHeight),
+        );
         const closeEnough = visibleStart <= prevVisibleEnd + overscan && prevVisibleStart <= visibleEnd + overscan;
         if (closeEnough) {
             this.lastRowRange = windowed;
@@ -512,23 +523,29 @@ export class Virtualizer<T> {
      * the redundant width/offset computation — `getViewportData` already has
      * them in hand.
      */
-    public getColumnRange(columns: ColumnLeafDef<T>[], scrollLeft: number, viewportWidth: number, offsets?: VirtualItem[]): Range {
+    public getColumnRange(
+        columns: ColumnLeafDef<T>[],
+        scrollLeft: number,
+        viewportWidth: number,
+        offsets?: VirtualItem[],
+    ): Range {
         const computed = offsets ?? this.getColumnOffsets(columns, viewportWidth);
         const start = this.findStart(computed, scrollLeft);
         // When the viewport width is unknown (0 on first paint), we cannot
         // determine how many columns fit. Return all columns so none are
         // missing from the initial render — they will be resized correctly
         // once measureViewport() sets the real width.
-        const end = viewportWidth === 0
-            ? columns.length
-            : this.findEnd(computed, scrollLeft + viewportWidth);
+        const end = viewportWidth === 0 ? columns.length : this.findEnd(computed, scrollLeft + viewportWidth);
         return {
             start: Math.max(0, start - this.options.columnOverscan),
             end: Math.min(columns.length, end + 1 + this.options.columnOverscan),
         };
     }
 
-    private readonly widthsCache = new WeakMap<object, { viewportWidth: number; columns: readonly ColumnLeafDef<T>[]; widths: number[] }>();
+    private readonly widthsCache = new WeakMap<
+        object,
+        { viewportWidth: number; columns: readonly ColumnLeafDef<T>[]; widths: number[] }
+    >();
 
     public getColumnOffsets(columns: ColumnLeafDef<T>[], viewportWidth = 0): VirtualItem[] {
         const widths = this.getColumnWidths(columns, viewportWidth);
@@ -545,7 +562,13 @@ export class Virtualizer<T> {
         return this.getColumnOffsets(columns, viewportWidth).reduce((total, item) => total + item.size, 0);
     }
 
-    private getRange(count: number, itemSize: number, scrollOffset: number, viewportSize: number, overscan: number): Range {
+    private getRange(
+        count: number,
+        itemSize: number,
+        scrollOffset: number,
+        viewportSize: number,
+        overscan: number,
+    ): Range {
         if (count === 0) return { start: 0, end: 0 };
         const start = Math.floor(Math.max(0, scrollOffset) / itemSize);
         const end = Math.ceil((Math.max(0, scrollOffset) + Math.max(0, viewportSize)) / itemSize);
@@ -563,7 +586,8 @@ export class Virtualizer<T> {
             const cacheKey = columns[0];
             const cached = this.widthsCache.get(cacheKey);
             const columnsUnchanged =
-                cached?.columns.length === columns.length && cached.columns.every((column, index) => column === columns[index]);
+                cached?.columns.length === columns.length &&
+                cached.columns.every((column, index) => column === columns[index]);
             if (cached && cached.viewportWidth === viewportWidth && columnsUnchanged) {
                 return cached.widths;
             }
@@ -576,8 +600,14 @@ export class Virtualizer<T> {
 
         if (flexIndexes.length === 0) return widths;
 
-        const fixedWidth = widths.reduce((total, width, index) => (flexIndexes.includes(index) ? total : total + width), 0);
-        const minimumFlexWidth = flexIndexes.reduce((total, index) => total + this.getMinColumnWidth(columns[index]), 0);
+        const fixedWidth = widths.reduce(
+            (total, width, index) => (flexIndexes.includes(index) ? total : total + width),
+            0,
+        );
+        const minimumFlexWidth = flexIndexes.reduce(
+            (total, index) => total + this.getMinColumnWidth(columns[index]),
+            0,
+        );
         let remaining = Math.max(0, viewportWidth - fixedWidth - minimumFlexWidth);
         const activeIndexes = new Set(flexIndexes);
 
@@ -604,48 +634,60 @@ export class Virtualizer<T> {
             remaining -= distributed;
         }
 
-        const result = this.quantizeWidths(widths);
+        const result = this.quantizeWidths(columns, widths, flexIndexes);
         if (columns.length > 0) {
             this.widthsCache.set(columns[0], { viewportWidth, columns: [...columns], widths: result });
         }
         return result;
     }
 
-    /**
-     * Snaps fractional (flex-distributed) widths to whole pixels while keeping
-     * the exact total width (largest-remainder rounding).
-     *
-     * Without this the flex↔fixed seam can land on a sub-pixel coordinate:
-     * cells round their `left`, but the neighbouring opaque cell may overlap
-     * the fractional right edge and cover the 1px border — the border visually
-     * disappears at the flex/fixed boundary. Integer geometry guarantees every
-     * adjacent cell touches at an exact pixel boundary.
-     */
-    private quantizeWidths(widths: number[]): number[] {
-        const target = Math.round(widths.reduce((total, width) => total + width, 0));
-
-        let total = 0;
+    /** Quantizes flex widths while preserving explicit fixed-column widths. */
+    private quantizeWidths(columns: ColumnLeafDef<T>[], widths: number[], flexIndexes: number[]): number[] {
+        const flexIndexSet: Set<number> = new Set(flexIndexes);
+        const fixedTotal: number = widths.reduce(
+            (total, width, index) => (flexIndexSet.has(index) ? total : total + width),
+            0,
+        );
+        const targetFlexTotal: number = Math.round(widths.reduce((total, width) => total + width, 0)) - fixedTotal;
+        const result: number[] = [...widths];
+        let flexTotal: number = 0;
         const remainders: Array<{ index: number; fraction: number }> = [];
-        for (let index = 0; index < widths.length; index += 1) {
-            const exact = widths[index];
-            const floor = Math.floor(exact);
-            widths[index] = floor;
-            total += floor;
-            const fraction = exact - floor;
+
+        for (const index of flexIndexes) {
+            const exact: number = widths[index];
+            const minimum: number = this.getMinColumnWidth(columns[index]);
+            const floor: number = Math.max(Math.floor(exact), minimum);
+            result[index] = floor;
+            flexTotal += floor;
+            const fraction: number = exact - floor;
             if (fraction > 0) remainders.push({ index, fraction });
         }
 
-        // Restore the pixels lost to flooring — largest fractional remainder
-        // first — so the widths sum back to the natural total exactly.
-        let deficit = target - total;
-        remainders.sort((a, b) => b.fraction - a.fraction);
-        for (const { index } of remainders) {
-            if (deficit <= 0) break;
-            widths[index] += 1;
-            deficit -= 1;
+        let deficit: number = targetFlexTotal - flexTotal;
+        if (deficit > 0) {
+            remainders.sort((a, b) => b.fraction - a.fraction);
+            for (const { index } of remainders) {
+                if (deficit <= 0) break;
+                const available: number = Math.max(0, this.getMaxColumnWidth(columns[index]) - result[index]);
+                const addition: number = Math.min(1, deficit, available);
+                result[index] += addition;
+                deficit -= addition;
+            }
+        } else if (deficit < 0) {
+            const reducibleFlexIndexes: number[] = [...flexIndexes].sort(
+                (a, b) =>
+                    result[b] - this.getMinColumnWidth(columns[b]) - (result[a] - this.getMinColumnWidth(columns[a])),
+            );
+            for (const index of reducibleFlexIndexes) {
+                if (deficit >= 0) break;
+                const reducible: number = Math.max(0, result[index] - this.getMinColumnWidth(columns[index]));
+                const reduction: number = Math.min(-deficit, reducible);
+                result[index] -= reduction;
+                deficit += reduction;
+            }
         }
 
-        return widths;
+        return result;
     }
 
     private getBaseColumnWidth(column: ColumnLeafDef<T>): number {

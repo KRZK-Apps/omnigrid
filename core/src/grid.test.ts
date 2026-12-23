@@ -1,6 +1,10 @@
 import { Grid } from "./grid";
 import type { ColumnDef, GridPlugin } from "./types";
 
+
+
+
+
 interface Row {
     name: string;
 }
@@ -510,6 +514,35 @@ describe("Grid.getViewportData — group header metadata", () => {
 });
 
 describe("Grid.getViewportData — integer pixel geometry for flex columns", () => {
+    it("preserves fractional fixed widths while flex columns are recalculated", () => {
+        const columns: ColumnDef<Row>[] = [
+            { id: "fixedA", width: 100 },
+            { id: "category", width: 244.2 },
+            { id: "subCategory", width: 275 },
+            { id: "itemName", flex: 1, minWidth: 150 },
+            { id: "fixedB", width: 150 },
+            { id: "fixedC", width: 60 },
+        ];
+        const grid = makeGrid(columns, 1151.2);
+        const initialCategory = grid.getViewportData().columns.find((item) => item.column.id === "category");
+        if (!initialCategory) throw new Error("Category column was not found");
+
+        grid.setColumns([
+            { id: "fixedA", width: 100 },
+            { id: "category", width: 244.2 },
+            { id: "subCategory", width: 276 },
+            { id: "itemName", flex: 1, minWidth: 150 },
+            { id: "fixedB", width: 150 },
+            { id: "fixedC", width: 60 },
+        ]);
+        const resizedCategory = grid.getViewportData().columns.find((item) => item.column.id === "category");
+        if (!resizedCategory) throw new Error("Category column was not found after resizing Sub Category");
+
+        expect(initialCategory.width).toBe(244.2);
+        expect(resizedCategory.width).toBe(244.2);
+        expect(resizedCategory.offset + resizedCategory.width).toBe(initialCategory.offset + initialCategory.width);
+    });
+
     it("emits whole-pixel widths and offsets when the flex share is fractional", () => {
         // 1161 is an awkward width: two equal flex columns would each get
         // 35.5 extra px — a sub-pixel flex↔fixed seam that used to cover the
