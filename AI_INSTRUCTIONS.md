@@ -8,18 +8,16 @@ It is the single source of truth; `.cursorrules` at the repository root is a sho
 This repo publishes the installable `@omnigrid/*` packages. Each package may carry its own
 `AI_INSTRUCTIONS.md` — when present, read it together with this file.
 
-| Path | Package(s) | Responsibility |
-|------|-----------|----------------|
-| `core/` | `@omnigrid/core` | Framework-agnostic engine: state, events, data pipeline, 2D virtualization, DOM-pool mapping, slots, icons, plugins. MIT, zero deps. |
-| `adapters/react/` | `@omnigrid/react` | Thin React adapter/renderer; owns React DOM integration. |
-| `adapters/svelte/` | `@omnigrid/svelte` | Native Svelte 5 adapter/renderer; owns Svelte DOM integration. |
-| `plugins/base/sorting/` | `@omnigrid/sorting-plugin` | Free MIT plugin: column sorting. |
-| `plugins/base/selection/` | `@omnigrid/selection-plugin` | Free MIT plugin: row/cell selection + checkbox column. |
-| `plugins/base/pagination/` | `@omnigrid/pagination-plugin` | Free MIT plugin: client/server pagination + pager in a slot. |
-| `plugins/pro/` | — | Empty public **stub**; commercial code lives in the private `omnigrid-pro/` repo (excluded from workspaces to avoid a naming clash). |
-| `style/` | `@omnigrid/style` | Structural CSS consumed via `--omnigrid-*` theme variables. |
-| `themes/default/`, `themes/mint/` | `@omnigrid/default-theme`, `@omnigrid/mint-theme` | Colors via CSS custom properties (light + dark). |
-
+| Path                              | Package(s)                                        | Responsibility                                                                                                                       |
+| --------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `core/`                           | `@omnigrid/core`                                  | Framework-agnostic engine: state, events, data pipeline, 2D virtualization, DOM-pool mapping, slots, icons, plugins. MIT, zero deps. |
+| `adapters/react/`                 | `@omnigrid/react`                                 | Thin React adapter/renderer; owns React DOM integration.                                                                             |
+| `adapters/svelte/`                | `@omnigrid/svelte`                                | Native Svelte 5 adapter/renderer; owns Svelte DOM integration.                                                                       |
+| `plugins/base/sorting/`           | `@omnigrid/sorting-plugin`                        | Free MIT plugin: column sorting.                                                                                                     |
+| `plugins/base/selection/`         | `@omnigrid/selection-plugin`                      | Free MIT plugin: row/cell selection + checkbox column.                                                                               |
+| `plugins/base/pagination/`        | `@omnigrid/pagination-plugin`                     | Free MIT plugin: client/server pagination + pager in a slot.                                                                         |
+| `style/`                          | `@omnigrid/style`                                 | Structural CSS consumed via `--omnigrid-*` theme variables.                                                                          |
+| `themes/default/`, `themes/mint/` | `@omnigrid/default-theme`, `@omnigrid/mint-theme` | Colors via CSS custom properties (light + dark).                                                                                     |
 
 Packages communicate through their published `@omnigrid/*` package exports only — no cross-folder
 relative imports outside a package.
@@ -77,13 +75,19 @@ Every plugin implements the core contract:
 import type { GridApi, GridPlugin } from "@omnigrid/core";
 
 class MyPlugin<T> implements GridPlugin<T> {
-    readonly name = "@omnigrid/my-plugin";      // unique, namespaced
-    register(api: GridApi<T>): () => void {
-        const offEvent = api.on("headerClick", (e) => this.toggle(e.columnId));
-        const offProcessor = api.registerDataProcessor((data) => this.transform(data));
-        const mount = api.slots.mount("bottom", (ctx) => this.renderControls(ctx));
-        return () => { offEvent(); offProcessor(); mount.unmount(); };  // full cleanup
-    }
+  readonly name = "@omnigrid/my-plugin"; // unique, namespaced
+  register(api: GridApi<T>): () => void {
+    const offEvent = api.on("headerClick", (e) => this.toggle(e.columnId));
+    const offProcessor = api.registerDataProcessor((data) =>
+      this.transform(data),
+    );
+    const mount = api.slots.mount("bottom", (ctx) => this.renderControls(ctx));
+    return () => {
+      offEvent();
+      offProcessor();
+      mount.unmount();
+    }; // full cleanup
+  }
 }
 ```
 
@@ -101,7 +105,8 @@ Rules:
   from them (`npm run generate:plugin-docs`, run in the workspace).
 - Every plugin ships a vitest suite (headless, no DOM).
 - Base plugins: MIT, live under `plugins/base/*`. Pro plugins: commercial, private repo,
-  see §9. `getRowClass` / `getRowStyle` only return class/style *hints*; actual colors live in themes.
+  see §9. `getRowClass` / `getRowStyle` only return class/style _hints_; actual colors live in themes.
+
 ## 7. Slot Architecture
 
 - Zones: `top | bottom | left | right`. Within a slot, content is ordered by `priority` (ascending)
@@ -109,13 +114,17 @@ Rules:
 - Plugins mount **headless descriptors**, never raw DOM:
 
 ```ts
-api.slots.mount("bottom", () => ({
+api.slots.mount(
+  "bottom",
+  () => ({
     type: "node",
     tag: "button",
     attrs: { type: "button", class: "omnigrid-icon-button" },
     on: { click: () => this.nextPage() },
     children: [api.icons.get("chevron-right")],
-}), { id: "next-btn", priority: 10, position: "start" });
+  }),
+  { id: "next-btn", priority: 10, position: "start" },
+);
 ```
 
 - Content protocol (`SlotContent`), materialized by the adapter:
