@@ -22,6 +22,8 @@ This repo publishes the installable `@omnigrid/*` packages. Each package may car
 Packages communicate through their published `@omnigrid/*` package exports only — no cross-folder
 relative imports outside a package.
 
+Paid plugins are located in a private repository.
+
 ## 2. The one architecture rule: Core is headless
 
 `omnigrid/core` MUST:
