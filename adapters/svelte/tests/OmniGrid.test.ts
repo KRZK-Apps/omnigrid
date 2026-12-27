@@ -420,6 +420,34 @@ describe("OmniGrid", () => {
         }
     });
 
+    it("shows a tooltip when cell content overflows", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                columns: [{ id: "name", field: "name", header: "Name", width: 80 }],
+                data: [{ id: 1, name: "A long cell value that does not fit" }],
+            },
+        });
+
+        try {
+            flushSync();
+            const cellContent: HTMLElement | null = target.querySelector(".omnigrid-cell-content");
+            if (!cellContent) throw new Error("Cell content was not rendered");
+            Object.defineProperty(cellContent, "scrollWidth", { configurable: true, value: 120 });
+            Object.defineProperty(cellContent, "clientWidth", { configurable: true, value: 80 });
+
+            cellContent.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, clientX: 10, clientY: 10 }));
+            flushSync();
+
+            const tooltip: HTMLElement | null = document.body.querySelector(".omnigrid-cell-tooltip");
+            expect(tooltip?.style.display).toBe("block");
+            expect(tooltip?.textContent).toBe("A long cell value that does not fit");
+        } finally {
+            await unmount(component);
+        }
+    });
+
     it("renders a bounded row pool and updates it on a large native scroll jump", async () => {
         const target: HTMLDivElement = document.createElement("div");
         const rows: Row[] = Array.from({ length: 100_000 }, (_value: undefined, index: number) => ({

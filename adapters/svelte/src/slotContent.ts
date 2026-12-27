@@ -940,6 +940,7 @@ function createControl<T>(
         if (descriptor.variant) button.classList.add(`omnigrid-control-button-${descriptor.variant}`);
         if (descriptor.className) button.classList.add(...descriptor.className.split(/\s+/).filter(Boolean));
         if (descriptor.ariaLabel) button.setAttribute("aria-label", descriptor.ariaLabel);
+        if (descriptor.tooltip) button.title = descriptor.tooltip;
         if (descriptor.width) button.style.width = descriptor.width;
         if (descriptor.icon) {
             const icon: Element | null = iconNode(grid, descriptor.icon);

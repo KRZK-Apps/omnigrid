@@ -50,7 +50,7 @@ describe("renderControl", () => {
             { id: "s", type: "select", value: "b", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => undefined },
             { id: "ms", type: "multi-select", options: [{ value: "x", label: "Item X", checked: true }], onChange: () => undefined },
             { id: "c", type: "checkbox", label: "Match case", checked: true, onChange: () => undefined },
-            { id: "b", type: "button", text: "Apply", variant: "primary", onClick: () => undefined },
+            { id: "b", type: "button", text: "Apply", tooltip: "Apply changes", variant: "primary", onClick: () => undefined },
             { id: "g", type: "group", direction: "row", children: [{ id: "l", type: "label", text: "Hello" }] },
         ];
         const html: string = renderToStaticMarkup(createElement(Fragment, null, controls.map(renderControl)));
@@ -65,6 +65,7 @@ describe("renderControl", () => {
         expect(html).toContain("Item X");
         expect(html).toContain('type="checkbox"');
         expect(html).toContain("omnigrid-control-button-primary");
+        expect(html).toContain('title="Apply changes"');
         expect(html).toContain("omnigrid-control-group-row");
         expect(html).toContain("Hello");
     });

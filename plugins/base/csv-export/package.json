@@ -1,0 +1,47 @@
+{
+    "name": "@omnigrid/export-plugin",
+    "version": "0.2.0",
+    "description": "Headless CSV export plugin for OmniGrid with extensible export actions and formats",
+    "keywords": [
+        "omnigrid",
+        "grid",
+        "csv",
+        "export",
+        "plugin"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/KRZK-Apps/omnigrid.git",
+        "directory": "plugins/base/csv-export"
+    },
+    "homepage": "https://github.com/KRZK-Apps/omnigrid/tree/main/plugins/base/csv-export#readme",
+    "bugs": {
+        "url": "https://github.com/KRZK-Apps/omnigrid/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "npx tsc -p tsconfig.json",
+        "lint": "npx tsc --noEmit -p tsconfig.json",
+        "test": "vitest run",
+        "prepublishOnly": "npm run build"
+    },
+    "dependencies": {
+        "@omnigrid/core": "^0.2.3"
+    },
+    "devDependencies": {
+        "typescript": "^5.9.3",
+        "vitest": "^5.1.2"
+    }
+}

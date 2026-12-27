@@ -16,7 +16,9 @@ import { buildGroupTree, computeAggregations, flattenTree } from "./groupingPipe
 import { IconRegistry } from "./icons.js";
 import { evaluateAutoOverlay } from "./overlays.js";
 import type { OverlayOptions, OverlayState, OverlayType } from "./overlays.js";
+import { GridActionRegistry } from "./actions.js";
 import { DataPipeline } from "./pipeline.js";
+import type { PipelineRunOptions } from "./pipeline.js";
 import { SlotManager } from "./slots.js";
 import { type StateUpdater, Store } from "./store.js";
 import type {
@@ -47,6 +49,7 @@ import type {
     RowHoverEvent,
     RowId,
     RowNode,
+    RowSelection,
     RowSpanLayout,
     RowTransaction,
     ScrollPosition,
@@ -117,8 +120,10 @@ export class Grid<T> implements GridApi<T> {
     private readonly headerExtensions = new Map<string, ColumnHeaderExtension<T>>();
     private readonly dataProcessors = new Set<DataProcessor<T>>();
     private rowHierarchy?: RowHierarchy<T>;
+    private rowSelection?: RowSelection;
     private readonly resolveRowId: NonNullable<GridOptions<T>["getRowId"]>;
     public readonly slots: SlotManager<T>;
+    public readonly actions: GridActionRegistry<T>;
     public readonly icons = new IconRegistry<T>();
     public readonly pipeline: DataPipeline<T>;
     public readonly methods: Record<string, unknown> = {};
@@ -246,6 +251,10 @@ export class Grid<T> implements GridApi<T> {
                 this.events.emit("slotsChange", { slot, mounts });
             },
         });
+        this.actions = new GridActionRegistry<T>((surface, actions) => {
+            this.store.setState({}, { force: true });
+            this.events.emit("actionsChange", { surface, actions });
+        });
         this.pipeline = new DataPipeline<T>(() => {
             this.processedDataCache = null;
             this.groupedRowsCache = null;
@@ -304,6 +313,28 @@ export class Grid<T> implements GridApi<T> {
         this.rowHierarchy = hierarchy;
         return () => {
             if (this.rowHierarchy === hierarchy) this.rowHierarchy = undefined;
+        };
+    }
+
+    /** Returns the row-selection capability registered by the active selection plugin. @api */
+    public getRowSelection(): RowSelection | undefined {
+        return this.rowSelection;
+    }
+
+    /**
+     * Registers the generic row-selection capability for other plugins.
+     * @param selection - The active row-selection implementation.
+     * @returns Cleanup callback to unregister the provider.
+     * @api
+     */
+    public registerRowSelection(selection: RowSelection): () => void {
+        this.assertActive();
+        if (this.rowSelection && this.rowSelection !== selection) {
+            throw new Error("A row selection provider is already registered for this grid");
+        }
+        this.rowSelection = selection;
+        return () => {
+            if (this.rowSelection === selection) this.rowSelection = undefined;
         };
     }
 
@@ -680,18 +711,19 @@ export class Grid<T> implements GridApi<T> {
         );
     }
 
-    public getProcessedData(): T[] {
+    public getProcessedData(options: PipelineRunOptions = {}): T[] {
         // Pipeline: raw data -> filter engine -> processors (sort, ...) -> virtualization.
         // Cache is invalidated by setData / setColumns / filter changes / processor
         // registration. During scroll the pipeline is NOT re-run — critical
         // optimization for DOM Pool operation with large row counts.
-        if (this.processedDataCache !== null) return this.processedDataCache;
+        const useCache: boolean = (options.excludeStages?.length ?? 0) === 0;
+        if (useCache && this.processedDataCache !== null) return this.processedDataCache;
         performance.mark("omnigrid.processedData.start");
         const state: GridState<T> = this.getState();
         const filtered: T[] = this.getFilteredData();
         const legacyProcessed: T[] = [...this.dataProcessors].reduce((data, processor) => processor(data), filtered);
-        const result: T[] = this.pipeline.process(legacyProcessed, state);
-        this.processedDataCache = result;
+        const result: T[] = this.pipeline.process(legacyProcessed, state, options);
+        if (useCache) this.processedDataCache = result;
         performance.mark("omnigrid.processedData.end");
         performance.measure("OmniGrid getProcessedData pipeline", "omnigrid.processedData.start", "omnigrid.processedData.end");
         return result;
@@ -1899,6 +1931,7 @@ export class Grid<T> implements GridApi<T> {
         this.headerExtensions.clear();
         this.pipeline.clear();
         this.rowHierarchy = undefined;
+        this.rowSelection = undefined;
         for (const key of Object.keys(this.methods)) {
             delete this.methods[key];
             delete (this as unknown as Record<string, unknown>)[key];
@@ -1909,6 +1942,7 @@ export class Grid<T> implements GridApi<T> {
         this.overlayState = { type: null };
         this.overlayManual = false;
         this.slots.clear();
+        this.actions.clear();
         this.store.clear();
         this.events.clear();
         this.destroyed = true;

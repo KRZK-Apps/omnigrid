@@ -154,6 +154,23 @@ describe("SelectionPlugin row presentation", () => {
 });
 
 describe("SelectionPlugin removal", () => {
+    it("registers and removes its generic row-selection capability", () => {
+        const plugin: SelectionPlugin<Row> = new SelectionPlugin<Row>({ mode: "multiple" });
+        const grid: Grid<Row> = new Grid<Row>({
+            columns: [],
+            data: ROWS,
+            getRowId: (row: Row) => row.id,
+            plugins: [plugin],
+        });
+
+        plugin.setSelectedRowIds(["b"]);
+        expect(grid.getRowSelection()?.getSelectedRowIds()).toEqual(["b"]);
+
+        grid.setPlugins([]);
+        expect(grid.getRowSelection()).toBeUndefined();
+        grid.destroy();
+    });
+
     it("removes the checkbox column and clears selection when the plugin is dropped from the grid", () => {
         const columns: ColumnDef<Row>[] = [{ id: "name", field: "name", header: "Name", flex: 1 }];
         const plugin = new SelectionPlugin<Row>({ mode: "multiple", showRowCheckboxes: true });

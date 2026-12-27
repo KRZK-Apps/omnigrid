@@ -3204,7 +3204,7 @@
                 return;
             }
 
-            const isCell: boolean = cellContainer.getAttribute("role") === "cell";
+            const isCell: boolean = cellContainer.getAttribute("role") === "gridcell";
             const content: HTMLElement | null = isCell
                 ? cellContainer.querySelector<HTMLElement>(".omnigrid-cell-content")
                 : (cellContainer.querySelector<HTMLElement>(".omnigrid-header-label") ?? cellContainer);

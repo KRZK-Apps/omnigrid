@@ -10,6 +10,7 @@ export type IconName =
     | "arrow-up"
     | "arrow-down"
     | "arrow-up-down"
+    | "export"
     | "filter"
     | "search"
     | "calendar";
@@ -53,6 +54,11 @@ const DEFAULT_ICON_PATHS: Record<IconName, IconPath[]> = {
         { tag: "path", attrs: { d: "M7 20V4" } },
         { tag: "path", attrs: { d: "m21 8-4-4-4 4" } },
         { tag: "path", attrs: { d: "M17 4v16" } },
+    ],
+    "export": [
+        { tag: "path", attrs: { d: "M12 15V3" } },
+        { tag: "path", attrs: { d: "m7 8 5-5 5 5" } },
+        { tag: "path", attrs: { d: "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" } },
     ],
     "filter": [{ tag: "path", attrs: { d: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z" } }],
     "search": [

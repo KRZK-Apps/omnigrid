@@ -25,6 +25,7 @@ export function ButtonControl({ descriptor, resolveIcon }: ButtonControlProps): 
                 .filter(Boolean)
                 .join(" "),
             "aria-label": descriptor.ariaLabel,
+            title: descriptor.tooltip,
             disabled: descriptor.disabled,
             onClick: () => descriptor.onClick(),
             style: descriptor.width ? { width: descriptor.width } : undefined,
