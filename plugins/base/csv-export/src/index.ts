@@ -38,7 +38,7 @@ interface RegisteredFormat<T> {
 /** Adds CSV export functionality and optionally mounts configured export buttons. */
 export class ExportPlugin<T> implements GridPlugin<T> {
     /** Stable plugin name used for registration and diagnostics. */
-    public readonly name: string = "@omnigrid/export-plugin";
+    public readonly name: string = "@omnigrid/csv-export-plugin";
 
     private readonly options: Required<Omit<ExportPluginOptions<T>, "buttons">> & Pick<ExportPluginOptions<T>, "buttons">;
     private readonly formats: Map<string, RegisteredFormat<T>> = new Map();

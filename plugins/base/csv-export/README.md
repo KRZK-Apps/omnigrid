@@ -1,4 +1,4 @@
-# @omnigrid/export-plugin
+# @omnigrid/csv-export-plugin
 
 Framework-agnostic grid export plugin. It registers CSV by default and adds no UI unless an export button placement is configured.
 
