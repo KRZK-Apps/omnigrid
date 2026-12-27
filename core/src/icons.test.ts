@@ -16,6 +16,7 @@ describe("IconRegistry", () => {
             "arrow-up",
             "arrow-down",
             "arrow-up-down",
+            "export",
             "filter",
         ]) {
             expect(icons.get(name)).toMatchObject({

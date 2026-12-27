@@ -151,6 +151,8 @@ export interface UIButtonControl extends UIControlBase {
     type: "button";
     /** Button caption. */
     text?: string;
+    /** Native hover tooltip for the button. @api */
+    tooltip?: string;
     /** Icon name rendered inside the button. */
     icon?: string;
     /** Visual emphasis. @default "secondary" */

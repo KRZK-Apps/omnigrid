@@ -1120,6 +1120,10 @@
     width: 100%;
 }
 
+.omnigrid-export-button {
+    padding: calc(6px * var(--omnigrid-scale, 1));
+}
+
 .omnigrid-control-button-primary {
     background: var(--omnigrid-accent);
     border-color: var(--omnigrid-accent);
@@ -1136,6 +1140,12 @@
     background: transparent;
     border-color: transparent;
     color: var(--omnigrid-accent);
+}
+
+.omnigrid-control-button-secondary.omnigrid-export-button {
+    background: var(--omnigrid-grid-background);
+    border-color: var(--omnigrid-grid-border);
+    color: var(--omnigrid-cell-color);
 }
 
 .omnigrid-control-checkbox-wrapper {

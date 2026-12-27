@@ -45,6 +45,12 @@ export interface PipelineProcessor<T> {
     process: (data: T[], state: GridState<T>) => T[];
 }
 
+/** Options for running selected parts of the data pipeline. @api */
+export interface PipelineRunOptions {
+    /** Pipeline stages to omit from this run. */
+    excludeStages?: readonly PipelineStage[];
+}
+
 /**
  * Coordinates extensible data transformation stages.
  *
@@ -84,14 +90,17 @@ export class DataPipeline<T> {
      * @returns Transformed rows.
      * @api
      */
-    public process(data: T[], state: GridState<T>): T[] {
+    public process(data: T[], state: GridState<T>, options: PipelineRunOptions = {}): T[] {
         if (this.processors.size === 0) return data;
 
-        const sorted: PipelineProcessor<T>[] = Array.from(this.processors).sort((a, b) => {
-            const stageDiff: number = (PIPELINE_STAGE_ORDER[a.stage] ?? 0) - (PIPELINE_STAGE_ORDER[b.stage] ?? 0);
-            if (stageDiff !== 0) return stageDiff;
-            return (b.priority ?? 0) - (a.priority ?? 0);
-        });
+        const excludedStages: Set<PipelineStage> = new Set(options.excludeStages ?? []);
+        const sorted: PipelineProcessor<T>[] = Array.from(this.processors)
+            .filter((processor: PipelineProcessor<T>) => !excludedStages.has(processor.stage))
+            .sort((a, b) => {
+                const stageDiff: number = (PIPELINE_STAGE_ORDER[a.stage] ?? 0) - (PIPELINE_STAGE_ORDER[b.stage] ?? 0);
+                if (stageDiff !== 0) return stageDiff;
+                return (b.priority ?? 0) - (a.priority ?? 0);
+            });
 
         let current: T[] = data;
         for (let i = 0; i < sorted.length; i += 1) {

@@ -5,13 +5,14 @@ export { IconRegistry } from "./icons.js";
 export type { IconDefinition, IconName } from "./icons.js";
 export { Grid } from "./grid.js";
 export { Grid as GridCore } from "./grid.js";
+export { GridActionRegistry } from "./actions.js";
 export { createCellEditorDescriptor, getCellEditorType } from "./cellEditing.js";
 export { getGridNavigationTarget } from "./gridNavigation.js";
 export { SlotManager } from "./slots.js";
 export { Store } from "./store.js";
 export type { SetStateOptions, StateUpdater } from "./store.js";
 export { DataPipeline, PIPELINE_STAGE_ORDER } from "./pipeline.js";
-export type { PipelineProcessor, PipelineStage } from "./pipeline.js";
+export type { PipelineProcessor, PipelineRunOptions, PipelineStage } from "./pipeline.js";
 export {
     applyFilterModel,
     applyQuickFilter,
@@ -89,6 +90,9 @@ export type {
     CoreGridState,
     GridStateUpdateOptions,
     GridApi,
+    GridAction,
+    GridActionContext,
+    GridActionSurface,
     GridEvents,
     GridMetrics,
     GridOptions,
@@ -114,6 +118,7 @@ export type {
     RowId,
     RowHierarchy,
     RowHierarchyScope,
+    RowSelection,
     RowGroupContext,
     RowGroupContextChild,
     RowNode,

@@ -67,9 +67,30 @@ describe("DataPipeline", () => {
         unregister();
         expect(onInvalidate).toHaveBeenCalledTimes(2);
     });
+
+    it("can omit a stage for complete filtered datasets before pagination", () => {
+        const pipeline: DataPipeline<number> = new DataPipeline<number>();
+        pipeline.registerProcessor({ stage: "sort", process: (data) => [...data].sort((left, right) => left - right) });
+        pipeline.registerProcessor({ stage: "paginate", process: (data) => data.slice(0, 2) });
+
+        expect(pipeline.process([3, 1, 2], {} as any)).toEqual([1, 2]);
+        expect(pipeline.process([3, 1, 2], {} as any, { excludeStages: ["paginate"] })).toEqual([1, 2, 3]);
+    });
 });
 
 describe("Grid modular state and extension methods", () => {
+    it("returns processed rows before pagination when requested", () => {
+        const grid: Grid<{ id: number }> = new Grid<{ id: number }>({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }],
+            columns: [{ id: "id", field: "id" }],
+        });
+        grid.pipeline.registerProcessor({ stage: "paginate", process: (data) => data.slice(0, 1) });
+
+        expect(grid.getProcessedData().map((row) => row.id)).toEqual([1]);
+        expect(grid.getProcessedData({ excludeStages: ["paginate"] }).map((row) => row.id)).toEqual([1, 2, 3]);
+        grid.destroy();
+    });
+
     it("allows plugins to update state slices via setState", () => {
         const grid = new Grid<{ id: number }>({
             data: [{ id: 1 }, { id: 2 }],

@@ -7,6 +7,7 @@ import type {
     RowHierarchy,
     RowId,
     RowRenderParams,
+    RowSelection,
 } from "@omnigrid/core";
 
 import type {
@@ -72,6 +73,7 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
     private anchorIndex?: number;
     private unregisterRowClick?: () => void;
     private unregisterMethods?: () => void;
+    private unregisterRowSelection?: () => void;
 
     public constructor(options: SelectionPluginOptions<T> = {}) {
         this.mode = options.mode ?? "single";
@@ -102,6 +104,10 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
             getSelection: () => this.getSelectionState(),
             clearSelection: () => this.clearSelection(),
         });
+        const rowSelection: RowSelection = {
+            getSelectedRowIds: () => this.getSelectedRowIds(),
+        };
+        this.unregisterRowSelection = api.registerRowSelection(rowSelection);
         api.setState((prev) => ({ ...prev, selection: this.getSelectionState() }));
         this.updateColumns();
 
@@ -110,6 +116,8 @@ export class SelectionPlugin<T> implements GridPlugin<T> {
             this.unregisterRowClick = undefined;
             this.unregisterMethods?.();
             this.unregisterMethods = undefined;
+            this.unregisterRowSelection?.();
+            this.unregisterRowSelection = undefined;
             const targetApi: GridApi<T> | undefined = this.api;
             if (targetApi && !targetApi.isDestroyed()) {
                 targetApi.setColumns(

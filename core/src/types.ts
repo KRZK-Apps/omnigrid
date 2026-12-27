@@ -1,7 +1,8 @@
 import type { FilterCondition, FilterModel, FilterOperator } from "./filtering.js";
+import type { GridActionRegistry } from "./actions.js";
 import type { IconRegistry } from "./icons.js";
 import type { OverlayOptions, OverlayState, OverlayType } from "./overlays.js";
-import type { DataPipeline, PipelineProcessor, PipelineStage } from "./pipeline.js";
+import type { DataPipeline, PipelineProcessor, PipelineRunOptions, PipelineStage } from "./pipeline.js";
 import type { SlotManager } from "./slots.js";
 import type { StateUpdater } from "./store.js";
 import type { UISelectOption, UIPopupAnchor, UIPopupDescriptor } from "./ui.js";
@@ -31,6 +32,15 @@ export interface RowHierarchy<T> {
      * @api
      */
     getLeafRowIds(rowId: RowId, scope: RowHierarchyScope): readonly RowId[] | undefined;
+}
+
+/**
+ * Generic selection capability exposed by a row-selection plugin.
+ * @api
+ */
+export interface RowSelection {
+    /** Returns the IDs of all currently selected rows. */
+    getSelectedRowIds(): readonly RowId[];
 }
 
 /**
@@ -76,6 +86,47 @@ export interface RowNode<T> {
     isCollapsedGroup?: boolean;
     /** Immediate parent group and its acyclic child context, when grouped. */
     parentGroup?: RowGroupContext<T>;
+}
+
+/** UI surfaces that can display actions contributed by grid plugins. @api */
+export type GridActionSurface = "toolbar" | "contextMenu";
+
+/** Context supplied to a registered action when it is invoked. @api */
+export interface GridActionContext<T> {
+    /** Grid instance that owns the action. */
+    api: GridApi<T>;
+    /** UI surface that invoked the action. */
+    surface: GridActionSurface;
+    /** Row associated with a row or cell context menu, when available. */
+    row?: T;
+    /** Stable row ID associated with the action, when available. */
+    rowId?: RowId;
+    /** Column ID associated with a cell context menu, when available. */
+    columnId?: string;
+}
+
+/**
+ * UI-independent command contributed by a plugin and rendered by one or more
+ * action surfaces.
+ * @api
+ */
+export interface GridAction<T> {
+    /** Stable ID unique within the grid instance. */
+    id: string;
+    /** User-facing action label. */
+    label: string;
+    /** Optional icon name resolved through the grid icon registry. */
+    icon?: string;
+    /** Surfaces that may render the action. */
+    surfaces: GridActionSurface[];
+    /** Lower values render first. @default 0 */
+    priority?: number;
+    /** Optional group name used by UI surfaces to organize actions. */
+    group?: string;
+    /** Whether the action is currently available in the supplied context. */
+    isEnabled?: (context: GridActionContext<T>) => boolean;
+    /** Executes the action. */
+    run: (context: GridActionContext<T>) => void;
 }
 
 /** Aggregation function applied to column values within a group. */
@@ -1135,6 +1186,8 @@ export interface GridEvents<T> {
     rowClick: RowClickEvent<T>;
     rowHover: RowHoverEvent<T>;
     slotsChange: { slot: SlotName; mounts: SlotMount<T>[] };
+    /** Fired when a plugin contributes or removes actions for a UI surface. @api */
+    actionsChange: { surface: GridActionSurface; actions: GridAction<T>[] };
     overlayChange: OverlayState;
     /** Fired after the filter model changed; the payload is a copy of the new model. */
     filterChanged: FilterModel;
@@ -1496,7 +1549,7 @@ export interface CoreGridApi<T> {
     scrollTo(position: Partial<ScrollPosition>): void;
     getViewportData(): ViewportData<T>;
     getColumnWidth(columnId: string): number | undefined;
-    getProcessedData(): T[];
+    getProcessedData(options?: PipelineRunOptions): T[];
     /**
      * Returns the active dataset consumed by the virtualizer and DOM pool.
      * When grouping or a custom row model is active, returns the transformed rows;
@@ -1519,6 +1572,15 @@ export interface CoreGridApi<T> {
      * @api
      */
     registerRowHierarchy(hierarchy: RowHierarchy<T>): () => void;
+    /** Returns the active row-selection capability, if a selection plugin is registered. @api */
+    getRowSelection(): RowSelection | undefined;
+    /**
+     * Registers the row-selection capability for other plugins to consume.
+     * @param selection - The active row-selection implementation.
+     * @returns Cleanup callback to unregister the provider.
+     * @api
+     */
+    registerRowSelection(selection: RowSelection): () => void;
     getRowId(row: T, index: number): RowId;
     /**
      * Resolves the normalized horizontal span of a single body cell.
@@ -1697,6 +1759,8 @@ export interface CoreGridApi<T> {
     rowClick(row: RowClickEvent<T>): void;
     rowHover(row: RowHoverEvent<T>): void;
     readonly slots: SlotManager<T>;
+    /** Registry of UI-independent plugin actions. */
+    readonly actions: GridActionRegistry<T>;
     readonly icons: IconRegistry<T>;
     getSlotMounts(slot: SlotName): SlotMount<T>[];
     /**
