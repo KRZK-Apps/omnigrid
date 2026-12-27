@@ -148,7 +148,7 @@ describe("OmniGrid accessibility", () => {
             height: 480,
         });
 
-        const tableIndex: number = html.indexOf('<div role="table" aria-label="Example records"');
+        const tableIndex: number = html.indexOf('<div role="grid" aria-label="Example records"');
         const headerRowGroupIndex: number = html.indexOf('<div role="rowgroup">', tableIndex);
         const bodyRowGroupIndex: number = html.indexOf('data-pool-layer="true" role="rowgroup"', tableIndex);
 

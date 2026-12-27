@@ -10,6 +10,39 @@ import { isUIControlDescriptor, renderControl } from "./controls";
 import { PopupHost } from "./popup";
 
 describe("renderControl", () => {
+    it("marks built-in cell editor controls for autofocus when mounted", () => {
+        const editorClassName: string = "omnigrid-cell-editor-control";
+        const editors: UIControlDescriptor[] = [
+            { id: "text-editor", type: "text", value: "", className: editorClassName, onChange: () => undefined },
+            { id: "date-editor", type: "date", value: "", className: editorClassName, onChange: () => undefined },
+            {
+                id: "select-editor",
+                type: "select",
+                value: "a",
+                options: [{ value: "a", label: "A" }],
+                className: editorClassName,
+                onChange: () => undefined,
+            },
+            { id: "checkbox-editor", type: "checkbox", checked: false, className: editorClassName, onChange: () => undefined },
+        ];
+        const html: string = renderToStaticMarkup(createElement(Fragment, null, editors.map(renderControl)));
+
+        expect(html.match(/autofocus=""/g)).toHaveLength(editors.length);
+    });
+
+    it("inherits the cell font size for a date cell editor", () => {
+        const editor: UIControlDescriptor = {
+            id: "date-editor",
+            type: "date",
+            value: "2026-01-01",
+            className: "omnigrid-cell-editor-control",
+            onChange: () => undefined,
+        };
+        const html: string = renderToStaticMarkup(createElement(Fragment, null, renderControl(editor)));
+
+        expect(html).toContain("font-size:inherit");
+    });
+
     it("renders every control type with native elements", () => {
         const controls: UIControlDescriptor[] = [
             { id: "t", type: "text", label: "Name", value: "abc", placeholder: "Type", onChange: () => undefined },

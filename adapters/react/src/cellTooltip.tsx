@@ -1,4 +1,12 @@
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+    type ReactNode,
+    type RefObject,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { useOmnigridPortalContainer } from "./portalContext.js";
@@ -27,6 +35,91 @@ function isOverflowed(element: HTMLElement): boolean {
 
 export function isTextOverflowed(textWidth: number, containerWidth: number): boolean {
     return textWidth - containerWidth > 1;
+}
+
+interface CellValidationTooltipProps {
+    anchorRef: RefObject<HTMLElement | null>;
+    message: string;
+}
+
+export function CellValidationTooltip({ anchorRef, message }: CellValidationTooltipProps): ReactNode {
+    const tooltipRef = useRef<HTMLDivElement>(null);
+    const tooltipId: string = useId();
+    const portalContainer = useOmnigridPortalContainer();
+
+    useLayoutEffect(() => {
+        const tooltip: HTMLDivElement | null = tooltipRef.current;
+        if (!tooltip) return;
+
+        let control: HTMLElement | null = null;
+        let previousDescription: string | null = null;
+        const positionTooltip = (): void => {
+            const anchor: HTMLElement | null = anchorRef.current;
+            if (!anchor?.isConnected) return;
+            const gridRoot: HTMLElement | null = anchor.closest<HTMLElement>(".omnigrid-root");
+            if (gridRoot) {
+                const theme: CSSStyleDeclaration = getComputedStyle(gridRoot);
+                for (let index: number = 0; index < theme.length; index += 1) {
+                    const property: string = theme.item(index);
+                    if (property.startsWith("--omnigrid-")) {
+                        tooltip.style.setProperty(property, theme.getPropertyValue(property));
+                    }
+                }
+            }
+
+            if (!control) {
+                control = anchor.querySelector<HTMLElement>(".omnigrid-cell-editor-control");
+                previousDescription = control?.getAttribute("aria-describedby") ?? null;
+                control?.setAttribute("aria-describedby", tooltipId);
+            }
+
+            const anchorRect: DOMRect = anchor.getBoundingClientRect();
+            if (anchorRect.width === 0 || anchorRect.height === 0) return;
+            const tooltipRect: DOMRect = tooltip.getBoundingClientRect();
+            const belowTop: number = anchorRect.bottom + 6;
+            const top: number =
+                belowTop + tooltipRect.height <= window.innerHeight - 8
+                    ? belowTop
+                    : Math.max(8, anchorRect.top - tooltipRect.height - 6);
+            tooltip.style.left = `${Math.max(8, Math.min(anchorRect.left, window.innerWidth - tooltipRect.width - 8))}px`;
+            tooltip.style.top = `${top}px`;
+            tooltip.style.visibility = "visible";
+        };
+
+        positionTooltip();
+        let frameId: number = window.requestAnimationFrame(() => {
+            frameId = window.requestAnimationFrame(positionTooltip);
+        });
+        const anchor: HTMLElement | null = anchorRef.current;
+        const observer: ResizeObserver | null = anchor ? new ResizeObserver(positionTooltip) : null;
+        if (anchor && observer) observer.observe(anchor);
+        document.addEventListener("scroll", positionTooltip, true);
+        window.addEventListener("resize", positionTooltip);
+        return () => {
+            window.cancelAnimationFrame(frameId);
+            observer?.disconnect();
+            document.removeEventListener("scroll", positionTooltip, true);
+            window.removeEventListener("resize", positionTooltip);
+            if (previousDescription === null) control?.removeAttribute("aria-describedby");
+            else control?.setAttribute("aria-describedby", previousDescription);
+        };
+    }, [anchorRef, message, tooltipId]);
+
+    const target: HTMLElement | null =
+        portalContainer ?? (typeof document === "undefined" ? null : document.body);
+    if (!target) return null;
+    return createPortal(
+        <div
+            ref={tooltipRef}
+            id={tooltipId}
+            className="omnigrid-cell-tooltip"
+            role="tooltip"
+            style={{ left: 0, top: 0, visibility: "hidden" }}
+        >
+            {message}
+        </div>,
+        target,
+    );
 }
 
 /** Props for the delegated tooltip layer mounted by the grid. */
@@ -72,7 +165,7 @@ export function CellTooltipLayer({
         const handlePointerOver = (event: PointerEvent): void => {
             if (!(event.target instanceof Element)) return;
             const cellContainer: HTMLElement | null = event.target.closest<HTMLElement>(
-                '[role="cell"], [role="columnheader"]',
+                '[role="gridcell"], [role="columnheader"]',
             );
             if (!cellContainer || !viewport.contains(cellContainer)) {
                 dismiss();

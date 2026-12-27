@@ -9,14 +9,34 @@ import type {
     UISelectOption,
 } from "@omnigrid/core";
 import type { Snippet } from "svelte";
+
 import type { SvelteControlRendererParams, SvelteControlRenderers, SvelteSlotComponentRegistry } from "./types.js";
 
-type MountControlSnippet = (target: HTMLElement, snippet: Snippet<[SvelteControlRendererParams]>, params: SvelteControlRendererParams) => void;
+type MountControlSnippet = (
+    target: HTMLElement,
+    snippet: Snippet<[SvelteControlRendererParams]>,
+    params: SvelteControlRendererParams,
+) => void;
 type RegisterControlCleanup = (cleanup: () => void) => void;
 
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
 
-const VOID_TAGS: ReadonlySet<string> = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const VOID_TAGS: ReadonlySet<string> = new Set([
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+]);
 
 const SLOT_NODE_EVENTS: Readonly<Record<string, string>> = {
     click: "click",
@@ -50,13 +70,30 @@ function isCheckboxControl(value: unknown): value is CheckboxControl {
 
 function isUIControlDescriptor(value: unknown): value is UIControlDescriptor {
     if (!isRecord(value) || typeof value.type !== "string" || typeof value.id !== "string") return false;
-    return ["text", "number", "date", "select", "checkbox", "radio", "button", "label", "icon", "separator", "group", "multi-select"].includes(value.type);
+    return [
+        "text",
+        "number",
+        "date",
+        "select",
+        "checkbox",
+        "radio",
+        "button",
+        "label",
+        "icon",
+        "separator",
+        "group",
+        "multi-select",
+    ].includes(value.type);
 }
 
 function iconNode<T>(grid: GridApi<T>, name: string): Element | null {
     if (!grid.icons.has(name)) return null;
     const context: SlotRenderContext<T> = { api: grid, state: grid.getState() };
     return createNode(grid.icons.get(name), context, grid, {});
+}
+
+export function resolveControlIcon<T>(grid: GridApi<T>, name: string): Element | null {
+    return iconNode(grid, name);
 }
 
 function createNode<T>(
@@ -70,7 +107,9 @@ function createNode<T>(
     registerControlCleanup?: RegisterControlCleanup,
 ): Element {
     const elementNamespace: string | undefined = namespaceURI ?? (node.tag === "svg" ? SVG_NAMESPACE : undefined);
-    const element: Element = elementNamespace ? document.createElementNS(elementNamespace, node.tag) : document.createElement(node.tag);
+    const element: Element = elementNamespace
+        ? document.createElementNS(elementNamespace, node.tag)
+        : document.createElement(node.tag);
     for (const [name, value] of Object.entries(node.attrs ?? {})) {
         if (value === undefined || value === false) continue;
         if (value === true) {
@@ -122,10 +161,27 @@ function createNode<T>(
 
 function setControlClasses(element: HTMLElement, descriptor: { id?: string; className?: string }): void {
     if (descriptor.id) element.dataset.omnigridControlId = descriptor.id;
-    if (descriptor.className) element.classList.add(...descriptor.className.split(/\s+/).filter(Boolean));
+    if (descriptor.className) {
+        const classNames: string[] = descriptor.className.split(/\s+/).filter(Boolean);
+        element.classList.add(...classNames);
+        if (classNames.includes("omnigrid-cell-editor-control")) element.tabIndex = -1;
+    }
 }
 
-const DEFAULT_DATE_MONTHS: string[] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DEFAULT_DATE_MONTHS: string[] = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+];
 const DEFAULT_DATE_WEEKDAYS: string[] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 function parseDate(value: string): Date | null {
@@ -162,6 +218,7 @@ function createDatePickerControl<T>(
     wrapper.style.alignItems = "center";
 
     const scale: string = "var(--omnigrid-scale, 1)";
+    const isCellEditor: boolean = descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ?? false;
     const input: HTMLInputElement = document.createElement("input");
     input.id = descriptor.id;
     input.className = "omnigrid-control-input";
@@ -170,16 +227,22 @@ function createDatePickerControl<T>(
     input.placeholder = descriptor.placeholder ?? "";
     input.disabled = descriptor.disabled ?? false;
     input.readOnly = true;
-    input.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder ?? descriptor.id);
+    input.setAttribute(
+        "aria-label",
+        descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder ?? descriptor.id,
+    );
+    if (descriptor.ariaInvalid) input.setAttribute("aria-invalid", "true");
     input.style.paddingRight = `calc(34px * ${scale})`;
-    input.style.fontSize = `calc(12px * ${scale})`;
+    input.style.fontSize = isCellEditor ? "inherit" : `calc(12px * ${scale})`;
     setControlClasses(input, descriptor);
     wrapper.appendChild(input);
 
     let calendarPanel: HTMLDivElement | null = null;
     let viewDate: Date = parseDate(descriptor.value) ?? new Date();
-    const months: readonly string[] = descriptor.locale?.months?.length === 12 ? descriptor.locale.months : DEFAULT_DATE_MONTHS;
-    const weekdays: readonly string[] = descriptor.locale?.weekdaysShort?.length === 7 ? descriptor.locale.weekdaysShort : DEFAULT_DATE_WEEKDAYS;
+    const months: readonly string[] =
+        descriptor.locale?.months?.length === 12 ? descriptor.locale.months : DEFAULT_DATE_MONTHS;
+    const weekdays: readonly string[] =
+        descriptor.locale?.weekdaysShort?.length === 7 ? descriptor.locale.weekdaysShort : DEFAULT_DATE_WEEKDAYS;
     let handleOutsidePointerDown: (event: PointerEvent) => void = (): void => {};
 
     const closeCalendar: () => void = (): void => {
@@ -190,6 +253,55 @@ function createDatePickerControl<T>(
         window.removeEventListener("resize", closeCalendar);
         calendarPanel.remove();
         calendarPanel = null;
+    };
+
+    const handleCalendarKeyDown: (event: KeyboardEvent) => void = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeCalendar();
+            input.focus({ preventScroll: true });
+            return;
+        }
+        const target: EventTarget | null = event.target;
+        const dayButton: HTMLButtonElement | null = target instanceof Element ? target.closest<HTMLButtonElement>("[data-date]") : null;
+        const focusedDate: Date | null = dayButton?.dataset.date ? parseDate(dayButton.dataset.date) : null;
+        if (!focusedDate) return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (!dayButton?.disabled) {
+                descriptor.onChange(formatDate(focusedDate));
+                closeCalendar();
+                input.focus({ preventScroll: true });
+            }
+            return;
+        }
+        const nextDate: Date = new Date(focusedDate);
+        if (event.key === "ArrowLeft") nextDate.setDate(nextDate.getDate() - 1);
+        else if (event.key === "ArrowRight") nextDate.setDate(nextDate.getDate() + 1);
+        else if (event.key === "ArrowUp") nextDate.setDate(nextDate.getDate() - 7);
+        else if (event.key === "ArrowDown") nextDate.setDate(nextDate.getDate() + 7);
+        else if (event.key === "Home") nextDate.setDate(nextDate.getDate() - ((nextDate.getDay() + 6) % 7));
+        else if (event.key === "End") nextDate.setDate(nextDate.getDate() + 6 - ((nextDate.getDay() + 6) % 7));
+        else if (event.key === "PageUp" || event.key === "PageDown") {
+            const delta: number = event.key === "PageUp" ? -1 : 1;
+            const year: number = nextDate.getFullYear();
+            const month: number = nextDate.getMonth() + delta;
+            nextDate.setFullYear(year, month, Math.min(nextDate.getDate(), daysInMonth(year, month)));
+        } else return;
+        const nextKey: string = formatDate(nextDate);
+        if (
+            (descriptor.minDate !== undefined && nextKey < descriptor.minDate) ||
+            (descriptor.maxDate !== undefined && nextKey > descriptor.maxDate)
+        ) {
+            event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        if (nextDate.getMonth() !== viewDate.getMonth() || nextDate.getFullYear() !== viewDate.getFullYear()) {
+            viewDate = new Date(nextDate.getFullYear(), nextDate.getMonth(), 1);
+            renderCalendar();
+        }
+        requestAnimationFrame(() => calendarPanel?.querySelector<HTMLButtonElement>(`[data-date="${nextKey}"]`)?.focus({ preventScroll: true }));
     };
 
     handleOutsidePointerDown = (event: PointerEvent): void => {
@@ -219,6 +331,7 @@ function createDatePickerControl<T>(
 
         const previousButton: HTMLButtonElement = document.createElement("button");
         previousButton.type = "button";
+        previousButton.tabIndex = isCellEditor ? -1 : 0;
         previousButton.setAttribute("aria-label", "Previous month");
         previousButton.style.cssText =
             "border: none; background: transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;";
@@ -239,6 +352,7 @@ function createDatePickerControl<T>(
 
         const nextButton: HTMLButtonElement = document.createElement("button");
         nextButton.type = "button";
+        nextButton.tabIndex = isCellEditor ? -1 : 0;
         nextButton.setAttribute("aria-label", "Next month");
         nextButton.style.cssText = previousButton.style.cssText;
         const nextIcon: Element | null = iconNode(grid, "chevron-right");
@@ -254,15 +368,18 @@ function createDatePickerControl<T>(
 
         const dateGrid: HTMLDivElement = document.createElement("div");
         dateGrid.className = "omnigrid-date-picker-grid";
+        dateGrid.setAttribute("role", "grid");
         dateGrid.style.display = "grid";
         dateGrid.style.gridTemplateColumns = `repeat(7, ${daySize})`;
         dateGrid.style.gap = `calc(2px * ${scaleValue})`;
         for (const weekday of weekdays) {
             const weekdayLabel: HTMLDivElement = document.createElement("div");
             weekdayLabel.className = "omnigrid-date-picker-weekday";
+            weekdayLabel.setAttribute("role", "columnheader");
             weekdayLabel.style.textAlign = "center";
             weekdayLabel.style.fontSize = `calc(11px * ${scaleValue})`;
-            weekdayLabel.style.color = "var(--omnigrid-overlay-icon-color)";
+            weekdayLabel.style.color = "var(--omnigrid-cell-color)";
+            weekdayLabel.style.background = "var(--omnigrid-grid-background)";
             weekdayLabel.style.fontWeight = "600";
             weekdayLabel.textContent = weekday;
             dateGrid.appendChild(weekdayLabel);
@@ -278,10 +395,15 @@ function createDatePickerControl<T>(
             const selected: boolean = selectedDate !== null && key === formatDate(selectedDate);
             const isToday: boolean = key === todayKey;
             const isOutOfRange: boolean =
-                (descriptor.minDate !== undefined && key < descriptor.minDate) || (descriptor.maxDate !== undefined && key > descriptor.maxDate);
+                (descriptor.minDate !== undefined && key < descriptor.minDate) ||
+                (descriptor.maxDate !== undefined && key > descriptor.maxDate);
             const dayButton: HTMLButtonElement = document.createElement("button");
             dayButton.type = "button";
+            dayButton.tabIndex = isCellEditor ? -1 : 0;
             dayButton.disabled = (descriptor.disabled ?? false) || isOutOfRange;
+            dayButton.dataset.date = key;
+            dayButton.setAttribute("role", "gridcell");
+            dayButton.setAttribute("aria-label", key);
             dayButton.className = [
                 "omnigrid-date-picker-day",
                 selected ? "omnigrid-date-picker-day-selected" : "",
@@ -294,7 +416,11 @@ function createDatePickerControl<T>(
             dayButton.style.width = daySize;
             dayButton.style.height = daySize;
             dayButton.style.border = isToday ? "1px solid var(--omnigrid-accent)" : "none";
-            dayButton.style.background = selected ? "var(--omnigrid-accent)" : isToday ? "var(--omnigrid-cell-hover-background)" : "transparent";
+            dayButton.style.background = selected
+                ? "var(--omnigrid-cell-selected-background)"
+                : isToday
+                  ? "var(--omnigrid-cell-hover-background)"
+                  : "transparent";
             dayButton.style.borderRadius = `calc(4px * ${scaleValue})`;
             dayButton.style.cursor = dayButton.disabled ? "not-allowed" : "pointer";
             if (dayButton.disabled) dayButton.style.opacity = "0.45";
@@ -302,15 +428,47 @@ function createDatePickerControl<T>(
             dayButton.style.display = "flex";
             dayButton.style.alignItems = "center";
             dayButton.style.justifyContent = "center";
-            dayButton.style.color = selected ? "#ffffff" : "var(--omnigrid-cell-color)";
+            dayButton.style.color = "var(--omnigrid-cell-color)";
             dayButton.addEventListener("click", (event: MouseEvent) => {
                 event.stopPropagation();
                 descriptor.onChange(key);
                 closeCalendar();
+                input.focus({ preventScroll: true });
             });
             dateGrid.appendChild(dayButton);
         }
         calendarPanel.appendChild(dateGrid);
+
+        const actions: HTMLDivElement = document.createElement("div");
+        actions.className = "omnigrid-date-picker-actions";
+        const clearButton: HTMLButtonElement = document.createElement("button");
+        clearButton.type = "button";
+        clearButton.className = "omnigrid-date-picker-action";
+        clearButton.textContent = "Clear";
+        clearButton.setAttribute("aria-label", "Clear date");
+        clearButton.disabled = descriptor.disabled ?? false;
+        clearButton.tabIndex = isCellEditor ? -1 : 0;
+        clearButton.addEventListener("click", (event: MouseEvent) => {
+            event.stopPropagation();
+            descriptor.onChange("");
+            closeCalendar();
+            input.focus({ preventScroll: true });
+        });
+        const todayButton: HTMLButtonElement = document.createElement("button");
+        todayButton.type = "button";
+        todayButton.className = "omnigrid-date-picker-action";
+        todayButton.textContent = "Today";
+        todayButton.setAttribute("aria-label", "Set date to today");
+        todayButton.disabled = descriptor.disabled ?? false;
+        todayButton.tabIndex = isCellEditor ? -1 : 0;
+        todayButton.addEventListener("click", (event: MouseEvent) => {
+            event.stopPropagation();
+            descriptor.onChange(formatDate(new Date()));
+            closeCalendar();
+            input.focus({ preventScroll: true });
+        });
+        actions.append(clearButton, todayButton);
+        calendarPanel.appendChild(actions);
 
         if (focusButton === "previous") previousButton.focus({ preventScroll: true });
         if (focusButton === "next") nextButton.focus({ preventScroll: true });
@@ -328,6 +486,7 @@ function createDatePickerControl<T>(
         panel.dataset.omnigridNestedPopup = "";
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-label", "Date picker");
+        panel.addEventListener("keydown", handleCalendarKeyDown);
         panel.style.position = "fixed";
         panel.style.left = `${anchor.left}px`;
         panel.style.top = `${anchor.bottom}px`;
@@ -352,6 +511,10 @@ function createDatePickerControl<T>(
         }
         document.body.appendChild(panel);
         renderCalendar();
+        const initialDate: Date = parseDate(descriptor.value) ?? new Date();
+        requestAnimationFrame(() =>
+            panel.querySelector<HTMLButtonElement>(`[data-date="${formatDate(initialDate)}"]`)?.focus({ preventScroll: true }),
+        );
         document.addEventListener("pointerdown", handleOutsidePointerDown);
         document.addEventListener("scroll", closeCalendar, { capture: true, passive: true });
         window.addEventListener("scroll", closeCalendar, { passive: true });
@@ -362,6 +525,9 @@ function createDatePickerControl<T>(
         if (event.key === "Enter") {
             descriptor.onEnter?.();
             closeCalendar();
+        } else if (event.key === " ") {
+            event.preventDefault();
+            if (!calendarPanel) openCalendar();
         } else if (event.key === "Escape") {
             closeCalendar();
         }
@@ -372,36 +538,10 @@ function createDatePickerControl<T>(
         closeCalendar();
     });
 
-    if (descriptor.value.length > 0) {
-        const clearButton: HTMLButtonElement = document.createElement("button");
-        clearButton.type = "button";
-        clearButton.className = "omnigrid-date-picker-clear";
-        clearButton.setAttribute("aria-label", "Clear date");
-        clearButton.disabled = descriptor.disabled ?? false;
-        clearButton.textContent = "×";
-        clearButton.style.position = "absolute";
-        clearButton.style.right = `calc(30px * ${scale})`;
-        clearButton.style.top = "50%";
-        clearButton.style.transform = "translateY(-50%)";
-        clearButton.style.border = "none";
-        clearButton.style.background = "transparent";
-        clearButton.style.cursor = "pointer";
-        clearButton.style.padding = "0";
-        clearButton.style.fontSize = `calc(16px * ${scale})`;
-        clearButton.style.lineHeight = "1";
-        clearButton.style.opacity = "0.6";
-        clearButton.style.color = "var(--omnigrid-cell-color)";
-        clearButton.addEventListener("click", (event: MouseEvent) => {
-            event.stopPropagation();
-            closeCalendar();
-            descriptor.onChange("");
-        });
-        wrapper.appendChild(clearButton);
-    }
-
     const calendarButton: HTMLButtonElement = document.createElement("button");
     calendarButton.type = "button";
     calendarButton.className = "omnigrid-date-picker-button";
+    calendarButton.tabIndex = isCellEditor ? -1 : 0;
     calendarButton.setAttribute("aria-label", "Open calendar");
     calendarButton.disabled = descriptor.disabled ?? false;
     calendarButton.style.position = "absolute";
@@ -449,7 +589,11 @@ function createInputControl(descriptor: Extract<UIControlDescriptor, { type: "te
     input.placeholder = descriptor.placeholder ?? "";
     input.disabled = descriptor.disabled ?? false;
     if ("width" in descriptor && typeof descriptor.width === "string") input.style.width = descriptor.width;
-    input.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder ?? descriptor.id);
+    input.setAttribute(
+        "aria-label",
+        descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder ?? descriptor.id,
+    );
+    if (descriptor.ariaInvalid) input.setAttribute("aria-invalid", "true");
     if (descriptor.type === "text" && descriptor.maxLength !== undefined) input.maxLength = descriptor.maxLength;
     if (descriptor.type === "number") {
         if (descriptor.min !== undefined) input.min = String(descriptor.min);
@@ -462,20 +606,12 @@ function createInputControl(descriptor: Extract<UIControlDescriptor, { type: "te
     });
     setControlClasses(input, descriptor);
     wrapper.appendChild(input);
-
-    if (descriptor.value.length > 0) {
-        const clearButton: HTMLButtonElement = document.createElement("button");
-        clearButton.type = "button";
-        clearButton.className = "omnigrid-control-clear";
-        clearButton.setAttribute("aria-label", "Clear");
-        clearButton.textContent = "×";
-        clearButton.addEventListener("click", () => descriptor.onChange(""));
-        wrapper.appendChild(clearButton);
-    }
     return wrapper;
 }
 
-function createCheckbox(descriptor: CheckboxControl | Extract<UIControlDescriptor, { type: "checkbox" }>): HTMLInputElement | HTMLLabelElement {
+function createCheckbox(
+    descriptor: CheckboxControl | Extract<UIControlDescriptor, { type: "checkbox" }>,
+): HTMLInputElement | HTMLLabelElement {
     const input: HTMLInputElement = document.createElement("input");
     input.type = "checkbox";
     input.checked = descriptor.checked;
@@ -483,6 +619,7 @@ function createCheckbox(descriptor: CheckboxControl | Extract<UIControlDescripto
     const label: string | undefined = "label" in descriptor ? descriptor.label : undefined;
     const id: string | undefined = "id" in descriptor ? descriptor.id : undefined;
     input.setAttribute("aria-label", descriptor.ariaLabel ?? label ?? id ?? "Select row");
+    if ("ariaInvalid" in descriptor && descriptor.ariaInvalid) input.setAttribute("aria-invalid", "true");
     if ("id" in descriptor) input.id = descriptor.id;
     setControlClasses(input, { id, className: "className" in descriptor ? descriptor.className : undefined });
 
@@ -516,7 +653,10 @@ export function materializeCheckboxControl(content: unknown): Node | null {
     return isCheckboxControl(content) ? createCheckbox(content) : null;
 }
 
-function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" }>, registerControlCleanup?: RegisterControlCleanup): HTMLDivElement {
+function createSelect(
+    descriptor: Extract<UIControlDescriptor, { type: "select" }>,
+    registerControlCleanup?: RegisterControlCleanup,
+): HTMLDivElement {
     const wrapper: HTMLDivElement = document.createElement("div");
     wrapper.className = "omnigrid-select-wrapper";
     const button: HTMLButtonElement = document.createElement("button");
@@ -529,6 +669,7 @@ function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" 
     button.setAttribute("aria-expanded", "false");
     button.setAttribute("aria-controls", `${descriptor.id}-listbox`);
     button.setAttribute("aria-label", descriptor.ariaLabel ?? descriptor.label ?? descriptor.id);
+    if (descriptor.ariaInvalid) button.setAttribute("aria-invalid", "true");
     button.dataset.omnigridFilterTrigger = "";
     setControlClasses(button, descriptor);
 
@@ -649,7 +790,8 @@ function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" 
         const computed: CSSStyleDeclaration = getComputedStyle(wrapper);
         for (let index: number = 0; index < computed.length; index += 1) {
             const property: string = computed.item(index);
-            if (property.startsWith("--omnigrid-")) popup.style.setProperty(property, computed.getPropertyValue(property));
+            if (property.startsWith("--omnigrid-"))
+                popup.style.setProperty(property, computed.getPropertyValue(property));
         }
 
         optionElements = descriptor.options.map((option: UISelectOption, index: number): HTMLDivElement => {
@@ -659,7 +801,9 @@ function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" 
             element.setAttribute("aria-selected", String(isSelected));
             if (option.disabled) element.setAttribute("aria-disabled", "true");
             element.tabIndex = -1;
-            element.className = ["omnigrid-select-option", isSelected ? "omnigrid-select-option-selected" : ""].filter(Boolean).join(" ");
+            element.className = ["omnigrid-select-option", isSelected ? "omnigrid-select-option-selected" : ""]
+                .filter(Boolean)
+                .join(" ");
             element.textContent = option.label;
             element.addEventListener("click", (event: MouseEvent) => {
                 event.stopPropagation();
@@ -690,7 +834,10 @@ function createSelect(descriptor: Extract<UIControlDescriptor, { type: "select" 
         else openListbox();
     });
     button.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
+        if (event.key === "Enter" && descriptor.onEnter) {
+            event.preventDefault();
+            descriptor.onEnter();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             openListbox();
         } else if (event.key === "Escape") {
@@ -716,7 +863,7 @@ function createControl<T>(
     if (customRenderer) {
         const params: SvelteControlRendererParams = {
             descriptor,
-            resolveIcon: (name: string): Node | null => iconNode(grid, name),
+            resolveIcon: (name: string): Node | null => resolveControlIcon(grid, name),
         };
         const rendered: unknown = customRenderer(params);
         if (isSnippet<SvelteControlRendererParams>(rendered)) {
@@ -729,7 +876,16 @@ function createControl<T>(
             mountControlSnippet(wrapper, rendered, params);
             return wrapper;
         }
-        return materializeSlotContent(rendered, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
+        return materializeSlotContent(
+            rendered,
+            context,
+            grid,
+            components,
+            controlRenderers,
+            mountControlSnippet,
+            namespaceURI,
+            registerControlCleanup,
+        );
     }
 
     if (descriptor.type === "text" || descriptor.type === "number") {
@@ -864,7 +1020,10 @@ function createControl<T>(
             for (let index: number = 0; index < optionLabels.length; index += 1) {
                 const option = descriptor.options[index];
                 const label = optionLabels[index];
-                label.hidden = Boolean(search.value.trim()) && !option.label.toLowerCase().includes(query) && !option.value.toLowerCase().includes(query);
+                label.hidden =
+                    Boolean(search.value.trim()) &&
+                    !option.label.toLowerCase().includes(query) &&
+                    !option.value.toLowerCase().includes(query);
             }
 
             if (search.value.length > 0 && !clearButton) {
@@ -888,8 +1047,10 @@ function createControl<T>(
         search.addEventListener("input", updateSearch);
         searchWrapper.appendChild(search);
 
-        const allChecked: boolean = descriptor.options.length > 0 && descriptor.options.every((option) => option.checked);
-        const someChecked: boolean = descriptor.options.length > 0 && !allChecked && descriptor.options.some((option) => option.checked);
+        const allChecked: boolean =
+            descriptor.options.length > 0 && descriptor.options.every((option) => option.checked);
+        const someChecked: boolean =
+            descriptor.options.length > 0 && !allChecked && descriptor.options.some((option) => option.checked);
         const selectAllActions: HTMLDivElement = document.createElement("div");
         selectAllActions.className = "omnigrid-multi-select-actions";
         const selectAllLabel: HTMLLabelElement = document.createElement("label");
@@ -920,7 +1081,9 @@ function createControl<T>(
             text.className = "omnigrid-multi-select-label";
             text.textContent = option.label;
             input.addEventListener("change", () => {
-                const selected: Set<string> = new Set(descriptor.options.filter((item) => item.checked).map((item) => item.value));
+                const selected: Set<string> = new Set(
+                    descriptor.options.filter((item) => item.checked).map((item) => item.value),
+                );
                 if (input.checked) selected.add(option.value);
                 else selected.delete(option.value);
                 descriptor.onChange(Array.from(selected));
@@ -968,7 +1131,16 @@ export function materializeSlotContent<T>(
     }
     if (isCheckboxControl(content)) return createCheckbox(content);
     if (isSlotNodeContent<T>(content)) {
-        return createNode(content, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
+        return createNode(
+            content,
+            context,
+            grid,
+            components,
+            controlRenderers,
+            mountControlSnippet,
+            namespaceURI,
+            registerControlCleanup,
+        );
     }
     if (isSlotComponentContent(content)) {
         const renderer = components[content.kind];
@@ -976,7 +1148,16 @@ export function materializeSlotContent<T>(
         if (typeof value === "function") {
             throw new TypeError("Svelte slot component snippets must be returned by a top-level slot renderer.");
         }
-        return materializeSlotContent(value, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
+        return materializeSlotContent(
+            value,
+            context,
+            grid,
+            components,
+            controlRenderers,
+            mountControlSnippet,
+            namespaceURI,
+            registerControlCleanup,
+        );
     }
     if (isRecord(content) && content.type === "html" && typeof content.html === "string") {
         const container: HTMLDivElement = document.createElement("div");
@@ -984,7 +1165,16 @@ export function materializeSlotContent<T>(
         return container;
     }
     if (isUIControlDescriptor(content)) {
-        return createControl(content, context, grid, components, controlRenderers, mountControlSnippet, namespaceURI, registerControlCleanup);
+        return createControl(
+            content,
+            context,
+            grid,
+            components,
+            controlRenderers,
+            mountControlSnippet,
+            namespaceURI,
+            registerControlCleanup,
+        );
     }
     throw new TypeError("The Svelte adapter received unsupported slot content.");
 }

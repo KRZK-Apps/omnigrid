@@ -20,6 +20,7 @@ import { DataPipeline } from "./pipeline.js";
 import { SlotManager } from "./slots.js";
 import { type StateUpdater, Store } from "./store.js";
 import type {
+    ActiveCell,
     AggregationFunc,
     ColumnHeaderExtension,
     ColumnHeaderExtensionPosition,
@@ -28,6 +29,9 @@ import type {
     DataProcessor,
     DataRowNode,
     DefaultColumnDef,
+    EditCommitContext,
+    EditablePredicate,
+    EditingCell,
     GridApi,
     GridEvents,
     GridMetrics,
@@ -119,6 +123,8 @@ export class Grid<T> implements GridApi<T> {
     public readonly pipeline: DataPipeline<T>;
     public readonly methods: Record<string, unknown> = {};
     private processedDataCache: T[] | null = null;
+    private leafColumnReference: ColumnDef<T>[] | null = null;
+    private leafColumnsById = new Map<string, ColumnLeafDef<T>>();
     /** Output of the built-in filter stage; sits in front of every data processor. */
     private filteredDataCache: T[] | null = null;
     /** Flattened grouped rows (TreeRowNode[]), invalidated on structural/group changes. */
@@ -143,6 +149,7 @@ export class Grid<T> implements GridApi<T> {
      */
     private readonly licenseKey: string | undefined;
     private defaultColumnDef: DefaultColumnDef<T> | undefined;
+    private editableRule: GridOptions<T>["editable"];
     private loading = false;
     private hasData = true;
     private loadError: unknown;
@@ -200,11 +207,14 @@ export class Grid<T> implements GridApi<T> {
             columnOverscan: options.columnOverscan ?? 2,
             flashedCells: new Map(),
             overlay: { type: null },
+            activeCell: null,
+            editingCell: null,
             quickFilter: options.quickFilter ?? "",
         };
         this.store = new Store(state);
         this.licenseKey = options.licenseKey;
         this.defaultColumnDef = options.defaultColumnDef;
+        this.editableRule = options.editable;
         this.resolveRowId = options.getRowId ?? ((_row, index) => index);
         this.loading = options.loading ?? false;
         this.hasData = options.data !== undefined && options.data !== null;
@@ -1041,6 +1051,143 @@ export class Grid<T> implements GridApi<T> {
         return this.resolveRowId(row, index);
     }
 
+    public isCellEditable(rowId: RowId, columnId: string, knownRowIndex?: number): boolean {
+        this.assertActive();
+        const rows: T[] = this.getProcessedData();
+        const rowIndex: number =
+            knownRowIndex !== undefined &&
+            rows[knownRowIndex] !== undefined &&
+            this.resolveRowId(rows[knownRowIndex], knownRowIndex) === rowId
+                ? knownRowIndex
+                : rows.findIndex((row, index) => this.resolveRowId(row, index) === rowId);
+        if (rowIndex < 0) return false;
+        const row: T = rows[rowIndex];
+        const column: ColumnLeafDef<T> | undefined = this.getLeafColumn(columnId);
+        if (!row || !column || column.field === undefined || column.valueGetter !== undefined) return false;
+
+        const rule: EditablePredicate<T> | undefined = column.editable ?? this.editableRule;
+        if (rule === undefined) return false;
+        if (typeof rule === "boolean") return rule;
+        return rule({ row, value: getCellValue(row, column), rowIndex, column });
+    }
+
+    public setEditable(editable?: EditablePredicate<T>): void {
+        this.assertActive();
+        if (this.editableRule === editable) return;
+        this.editableRule = editable;
+        this.store.setState({}, { force: true });
+        const editingCell: EditingCell | null = this.getState().editingCell;
+        if (editingCell && !this.isCellEditable(editingCell.rowId, editingCell.columnId, editingCell.rowIndex)) {
+            this.cancelEdit();
+            return;
+        }
+        this.events.emit("cellsRefresh", {});
+    }
+
+    public setActiveCell(activeCell: GridState<T>["activeCell"]): void {
+        this.assertActive();
+        const current: GridState<T>["activeCell"] = this.getState().activeCell;
+        if (
+            current?.rowIndex === activeCell?.rowIndex &&
+            current?.columnId === activeCell?.columnId
+        ) {
+            return;
+        }
+        this.store.setState({ activeCell });
+        this.refreshActiveCellColumns(current, activeCell);
+    }
+
+    public startEdit(rowId: RowId, columnId: string, knownRowIndex?: number): boolean {
+        this.assertActive();
+        if (!this.isCellEditable(rowId, columnId, knownRowIndex)) return false;
+        const rows: T[] = this.getProcessedData();
+        const rowIndex: number =
+            knownRowIndex !== undefined &&
+            rows[knownRowIndex] !== undefined &&
+            this.resolveRowId(rows[knownRowIndex], knownRowIndex) === rowId
+                ? knownRowIndex
+                : rows.findIndex((row, index) => this.resolveRowId(row, index) === rowId);
+        const row: T | undefined = rows[rowIndex];
+        const column: ColumnLeafDef<T> | undefined = this.getLeafColumn(columnId);
+        if (row === undefined || !column) return false;
+
+        const current: EditingCell | null = this.getState().editingCell;
+        if (current?.rowId === rowId && current.columnId === columnId) return true;
+        if (current) this.cancelEdit();
+        const previousActiveCell: ActiveCell | null = this.getState().activeCell;
+        const value: unknown = getCellValue(row, column);
+        const editingCell: EditingCell = {
+            rowId,
+            columnId,
+            rowIndex,
+            initialValue: value,
+            draftValue: value,
+        };
+        this.store.setState({ activeCell: { rowIndex, columnId }, editingCell });
+        this.events.emit("cellEditStart", editingCell);
+        this.refreshActiveCellColumns(previousActiveCell, { rowIndex, columnId });
+        return true;
+    }
+
+    private refreshActiveCellColumns(previous: ActiveCell | null, next: ActiveCell | null): void {
+        const columnIds: string[] = Array.from(
+            new Set([previous?.columnId, next?.columnId].filter((columnId): columnId is string => columnId !== undefined)),
+        );
+        this.events.emit("cellsRefresh", columnIds.length > 0 ? { columnIds } : {});
+    }
+
+    public updateDraft(value: unknown): void {
+        this.assertActive();
+        const editingCell: EditingCell | null = this.getState().editingCell;
+        if (!editingCell) return;
+        this.store.setState({ editingCell: { ...editingCell, draftValue: value, error: undefined } });
+        this.events.emit("cellsRefresh", { columnIds: [editingCell.columnId] });
+    }
+
+    public commitEdit(): boolean {
+        this.assertActive();
+        const editingCell: EditingCell | null = this.getState().editingCell;
+        if (!editingCell) return false;
+        const rows: T[] = this.getProcessedData();
+        const rowIndex: number = rows.findIndex((row, index) => this.resolveRowId(row, index) === editingCell.rowId);
+        const row: T | undefined = rows[rowIndex];
+        const column: ColumnLeafDef<T> | undefined = this.getLeafColumn(editingCell.columnId);
+        if (row === undefined || !column || !this.isCellEditable(editingCell.rowId, editingCell.columnId, rowIndex)) {
+            this.cancelEdit();
+            return false;
+        }
+
+        const newValue: unknown = column.parseValue ? column.parseValue(editingCell.draftValue, row) : editingCell.draftValue;
+        const validation: string | true | null | undefined = column.validateValue?.(newValue, row);
+        if (validation !== undefined && validation !== null && validation !== true) {
+            this.store.setState({ editingCell: { ...editingCell, error: validation } });
+            this.events.emit("cellsRefresh", { columnIds: [editingCell.columnId] });
+            return false;
+        }
+
+        const payload: EditCommitContext<T> = {
+            rowId: editingCell.rowId,
+            row,
+            rowIndex,
+            columnId: editingCell.columnId,
+            oldValue: editingCell.initialValue,
+            newValue,
+        };
+        this.store.setState({ editingCell: null });
+        this.events.emit("cellEditCommit", payload);
+        this.events.emit("cellsRefresh", { columnIds: [editingCell.columnId] });
+        return true;
+    }
+
+    public cancelEdit(): void {
+        this.assertActive();
+        const editingCell: EditingCell | null = this.getState().editingCell;
+        if (!editingCell) return;
+        this.store.setState({ editingCell: null });
+        this.events.emit("cellEditCancel", editingCell);
+        this.events.emit("cellsRefresh", { columnIds: [editingCell.columnId] });
+    }
+
     /**
      * Records the measured DOM height of a row (variable-height mode).
      * Returns the scrollTop correction (px) the adapter must apply to keep
@@ -1202,6 +1349,7 @@ export class Grid<T> implements GridApi<T> {
 
     public setData(data: T[] | null | undefined): void {
         this.assertActive();
+        if (this.getState().editingCell) this.cancelEdit();
         this.loadError = undefined;
         this.hasData = data !== undefined && data !== null;
         const nextData: T[] = data ?? [];
@@ -1776,5 +1924,16 @@ export class Grid<T> implements GridApi<T> {
 
     private assertActive(): void {
         if (this.destroyed) throw new Error("Grid has been destroyed");
+    }
+
+    private getLeafColumn(columnId: string): ColumnLeafDef<T> | undefined {
+        const columns: ColumnDef<T>[] = this.getState().columns;
+        if (this.leafColumnReference !== columns) {
+            this.leafColumnReference = columns;
+            this.leafColumnsById = new Map(
+                flattenColumns(columns).map((column): [string, ColumnLeafDef<T>] => [column.id, column]),
+            );
+        }
+        return this.leafColumnsById.get(columnId);
     }
 }

@@ -1,9 +1,12 @@
 import {
     type CSSProperties,
     type ComponentType,
+    type FocusEvent,
+    type KeyboardEvent,
     type ReactNode,
     type UIEvent,
     createElement,
+    createRef,
     useCallback,
     useContext,
     useEffect,
@@ -15,6 +18,7 @@ import {
 import { flushSync } from "react-dom";
 
 import type {
+    ActiveCell,
     CellAlign,
     CellRenderParams,
     CellSpan,
@@ -44,14 +48,16 @@ import type {
 } from "@omnigrid/core";
 import {
     DomPool,
+    getGridNavigationTarget,
     type GridApi,
     type RowClassRules,
     type RowId,
+    createCellEditorDescriptor,
     flattenColumns,
     isActiveCondition,
 } from "@omnigrid/core";
 
-import { CellTooltipLayer } from "./cellTooltip.js";
+import { CellTooltipLayer, CellValidationTooltip } from "./cellTooltip.js";
 import { type ContentBridge, contentToReactNode, hasRenderableContent } from "./content.js";
 import { hasBoundedFillParentHeight, hasBoundedFlexHeight, hasExplicitFillParentHeight } from "./fillHeight.js";
 import {
@@ -207,6 +213,7 @@ export function OmniGrid<T>({
     scale,
     borderRadius,
     controlRenderers,
+    onCellEditCommit,
     ...options
 }: GridProps<T>) {
     const { grid, state, viewportData } = useGrid({ ...options, scale });
@@ -323,6 +330,11 @@ export function OmniGrid<T>({
     onGridReadyRef.current = options.onGridReady;
     useEffect(() => {
         onGridReadyRef.current?.(grid);
+    }, [grid]);
+    const onCellEditCommitRef = useRef(onCellEditCommit);
+    onCellEditCommitRef.current = onCellEditCommit;
+    useEffect(() => {
+        return grid.on("cellEditCommit", (event) => onCellEditCommitRef.current?.(event));
     }, [grid]);
 
     // Row class rules are resolved when pooled rows rebind (grid revision
@@ -832,6 +844,125 @@ export function OmniGrid<T>({
         heightFlushRef.current = window.requestAnimationFrame(flushPendingHeights);
     }
 
+    function getVisibleNavigationColumns(): ColumnLeafDef<T>[] {
+        const viewportData: ViewportData<T> = grid.getViewportData();
+        return [
+            ...viewportData.pinnedLeftLeafColumns,
+            ...viewportData.leafColumns,
+            ...viewportData.pinnedRightLeafColumns,
+        ];
+    }
+
+    function syncActiveCellPresentation(activeCell: ActiveCell | null): void {
+        const root: HTMLDivElement | null = rootElementRef.current;
+        if (!root) return;
+        for (const cell of Array.from(root.querySelectorAll<HTMLElement>('[role="gridcell"][data-column-id]'))) {
+            const rowElement: HTMLElement | null = cell.closest<HTMLElement>("[data-row-index]");
+            const isActive: boolean =
+                activeCell !== null &&
+                Number(rowElement?.dataset.rowIndex) === activeCell.rowIndex &&
+                cell.dataset.columnId === activeCell.columnId;
+            cell.tabIndex = isActive ? 0 : -1;
+            if (isActive) cell.setAttribute("data-active", "true");
+            else cell.removeAttribute("data-active");
+        }
+    }
+
+    function focusGridCell(rowIndex: number, columnId: string, edit: boolean, attempts: number = 0): void {
+        const root: HTMLDivElement | null = rootElementRef.current;
+        const cell: HTMLElement | undefined = root
+            ? Array.from(root.querySelectorAll<HTMLElement>('[role="gridcell"][data-column-id]')).find((candidate) => {
+                  const rowElement: HTMLElement | null = candidate.closest<HTMLElement>("[data-row-index]");
+                  return rowElement?.dataset.rowIndex === String(rowIndex) && candidate.dataset.columnId === columnId;
+              })
+            : undefined;
+        if (!cell) {
+            if (attempts < 12) window.requestAnimationFrame(() => focusGridCell(rowIndex, columnId, edit, attempts + 1));
+            else return;
+            return;
+        }
+        cell.focus({ preventScroll: true });
+        if (edit) {
+            const row: ViewportData<T>["rows"][number] | undefined = grid.getViewportData().rows.find((item) => item.index === rowIndex);
+            if (row?.type === "leaf" && grid.isCellEditable(row.id, columnId, rowIndex)) {
+                grid.startEdit(row.id, columnId, rowIndex);
+                window.requestAnimationFrame(() => cell.querySelector<HTMLElement>(".omnigrid-cell-editor-control")?.focus({ preventScroll: true }));
+            }
+        }
+    }
+
+    function moveGridCell(row: PooledRow<T>, column: ColumnLeafDef<T>, event: globalThis.KeyboardEvent): void {
+        const editingCell: GridState<T>["editingCell"] = grid.getState().editingCell;
+        const currentTarget: EventTarget | null = event.currentTarget;
+        const isCellTarget: boolean = currentTarget instanceof HTMLElement && event.target === currentTarget;
+        if (isCellTarget && editingCell === null && event.key === " ") {
+            event.preventDefault();
+            if (row.type !== "group") grid.rowClick({ ...getRowRenderParams(row), ctrlKey: event.ctrlKey || event.metaKey, shiftKey: event.shiftKey });
+            return;
+        }
+        if (isCellTarget && editingCell === null && (event.key === "Enter" || event.key === "F2")) {
+            if (row.type !== "group" && grid.isCellEditable(row.rowId, column.id, row.index)) {
+                event.preventDefault();
+                grid.startEdit(row.rowId, column.id, row.index);
+                window.requestAnimationFrame(() =>
+                    (currentTarget as HTMLElement).querySelector<HTMLElement>(".omnigrid-cell-editor-control")?.focus({ preventScroll: true }),
+                );
+            }
+            return;
+        }
+        if (!isCellTarget && event.key !== "Tab") return;
+        if (editingCell !== null && event.key !== "Tab") return;
+
+        const columns: ColumnLeafDef<T>[] = getVisibleNavigationColumns();
+        const columnIndex: number = columns.findIndex((item) => item.id === column.id);
+        const target = getGridNavigationTarget({
+            key: event.key,
+            rowIndex: row.index,
+            columnIndex,
+            rowCount: grid.getRows().length,
+            columnCount: columns.length,
+            pageSize: Math.max(1, Math.floor((viewportRef.current?.clientHeight ?? row.height) / Math.max(1, row.height))),
+            shiftKey: event.shiftKey,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+        });
+        if (!target || columnIndex < 0) return;
+        if (editingCell && !grid.commitEdit()) {
+            event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        const targetColumn: ColumnLeafDef<T> | undefined = columns[target.columnIndex];
+        if (!targetColumn) return;
+        grid.setActiveCell({ rowIndex: target.rowIndex, columnId: targetColumn.id });
+        syncActiveCellPresentation({ rowIndex: target.rowIndex, columnId: targetColumn.id });
+
+        const viewportData: ViewportData<T> = grid.getViewportData();
+        const viewport: HTMLDivElement | null = viewportRef.current;
+        const horizontalViewport: HTMLDivElement | null = horizontalViewportRef.current;
+        let nextScrollTop: number = grid.getScrollPosition().scrollTop;
+        let nextScrollLeft: number = grid.getScrollPosition().scrollLeft;
+        const targetTop: number = grid.getRowTop(target.rowIndex);
+        const targetHeight: number = grid.getRowHeight(target.rowIndex);
+        if (viewport && targetTop < nextScrollTop) nextScrollTop = targetTop;
+        else if (viewport && targetTop + targetHeight > nextScrollTop + viewport.clientHeight) {
+            nextScrollTop = targetTop + targetHeight - viewport.clientHeight;
+        }
+        const centerColumnIndex: number = viewportData.leafColumns.findIndex((item) => item.id === targetColumn.id);
+        if (centerColumnIndex >= 0 && horizontalViewport) {
+            const geometry = viewportData.columnOffsets[centerColumnIndex];
+            const leftPinnedWidth: number = viewportData.pinnedLeftOffsets.reduce((sum, item) => sum + item.size, 0);
+            const rightPinnedWidth: number = viewportData.pinnedRightOffsets.reduce((sum, item) => sum + item.size, 0);
+            const centerWidth: number = Math.max(0, horizontalViewport.clientWidth - leftPinnedWidth - rightPinnedWidth);
+            if (geometry.offset < nextScrollLeft) nextScrollLeft = geometry.offset;
+            else if (geometry.offset + geometry.size > nextScrollLeft + centerWidth) {
+                nextScrollLeft = geometry.offset + geometry.size - centerWidth;
+            }
+        }
+        grid.scrollTo({ scrollTop: nextScrollTop, scrollLeft: nextScrollLeft });
+        window.requestAnimationFrame(() => focusGridCell(target.rowIndex, targetColumn.id, editingCell !== null));
+    }
+
     /** Row panel callbacks: close over grid/options, never over DOM. */
     function buildRowCallbacks(bridgeArg: ContentBridge<T>): PooledRowCallbacks<T> {
         const current = () => optionsRef.current;
@@ -881,6 +1012,69 @@ export function OmniGrid<T>({
                     collapsedGroupDisplay !== undefined
                         ? collapsedGroupDisplay.value
                         : getCellValue(rawData, info.column);
+                const editingCell: GridState<T>["editingCell"] = grid.getState().editingCell;
+                if (editingCell?.rowId === info.rowId && editingCell.columnId === info.column.id) {
+                    const editorHostRef = createRef<HTMLDivElement>();
+                    const commitAndRestoreCellFocus = (): void => {
+                        if (!grid.commitEdit()) return;
+                        window.requestAnimationFrame(() => focusGridCell(info.rowIndex, info.column.id, false));
+                    };
+                    const descriptor = createCellEditorDescriptor(
+                        info.column,
+                        info.rowId,
+                        editingCell,
+                        (nextValue: unknown): void => {
+                            grid.updateDraft(nextValue);
+                        },
+                        commitAndRestoreCellFocus,
+                    );
+                    return createElement(
+                        "div",
+                        {
+                            ref: editorHostRef,
+                            className: "omnigrid-cell-editor-host",
+                            "aria-invalid": editingCell.error !== undefined ? true : undefined,
+                            onKeyDown: (event: KeyboardEvent<HTMLDivElement>): void => {
+                                if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    grid.cancelEdit();
+                                } else if (event.key === "Enter" && descriptor.type === "checkbox") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    commitAndRestoreCellFocus();
+                                }
+                            },
+                            onBlur: (event: FocusEvent<HTMLDivElement>): void => {
+                                const target: EventTarget | null = event.relatedTarget;
+                                if (
+                                    target instanceof Node &&
+                                    (event.currentTarget.contains(target) ||
+                                        (target instanceof Element &&
+                                            target.closest("[data-omnigrid-nested-popup], [data-omnigrid-filter-trigger]") !==
+                                                null))
+                                ) {
+                                    return;
+                                }
+                                const editor: HTMLElement = event.currentTarget;
+                                if (!grid.commitEdit()) {
+                                    window.requestAnimationFrame(() => {
+                                        editor.querySelector<HTMLElement>(".omnigrid-cell-editor-control")?.focus({
+                                            preventScroll: true,
+                                        });
+                                    });
+                                }
+                            },
+                        },
+                        contentToReactNode(descriptor, bridgeArg),
+                        editingCell.error !== undefined
+                            ? createElement(CellValidationTooltip, {
+                                  anchorRef: editorHostRef,
+                                  message: editingCell.error,
+                              })
+                            : null,
+                    );
+                }
                 const content: unknown = info.column.cellRenderer
                     ? info.column.cellRenderer({
                           value,
@@ -1019,7 +1213,23 @@ export function OmniGrid<T>({
                 return classes;
             },
             resolveCellFlashTimestamp: (info) =>
-                info.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(`${info.rowId}:${info.column.id}`),
+                info.column.cellFlash === false
+                    ? undefined
+                    : grid.getState().flashedCells.get(`${info.rowId}:${info.column.id}`),
+            isCellEditable: (row, column) =>
+                row.type !== "group" && grid.isCellEditable(row.rowId, column.id, row.index),
+            isCellActive: (cellInfo) => {
+                const activeCell: ActiveCell | null = grid.getState().activeCell;
+                return activeCell?.rowIndex === cellInfo.rowIndex && activeCell.columnId === cellInfo.column.id;
+            },
+            getAriaRowIndex: (rowIndex) => grid.getViewportData().headerRowCount + rowIndex + 2,
+            getAriaColumnIndex: (columnId) => getVisibleNavigationColumns().findIndex((column) => column.id === columnId) + 1,
+            onCellFocus: (row, column) => {
+                const activeCell: ActiveCell = { rowIndex: row.index, columnId: column.id };
+                grid.setActiveCell(activeCell);
+                syncActiveCellPresentation(activeCell);
+            },
+            onCellKeyDown: (row, column, event) => moveGridCell(row, column, event),
             resolveCellStyle: (info) => {
                 const flashedCells = grid.getState().flashedCells;
                 const flashTimestamp =
@@ -1058,6 +1268,9 @@ export function OmniGrid<T>({
                 grid.rowHover({ ...getRowRenderParams(row), hovered });
             },
             onCellClick: (row, column, modifiers) => {
+                const activeCell: ActiveCell = { rowIndex: row.index, columnId: column.id };
+                grid.setActiveCell(activeCell);
+                syncActiveCellPresentation(activeCell);
                 if (column.stopRowClick) return;
                 if (row.type === "group") {
                     if (row.group && typeof (grid as any).toggleGroup === "function") {
@@ -1070,6 +1283,12 @@ export function OmniGrid<T>({
                     ctrlKey: modifiers.ctrlKey,
                     shiftKey: modifiers.shiftKey,
                 });
+            },
+            onCellDoubleClick: (row, column) => {
+                if (row.type !== "group") {
+                    grid.startEdit(row.rowId, column.id, row.index);
+                    syncActiveCellPresentation(grid.getState().activeCell);
+                }
             },
             createRoot: (container) => createCellRoot(container),
         };
@@ -1493,13 +1712,13 @@ export function OmniGrid<T>({
             horizontal.removeEventListener("touchcancel", clearTouchStart);
         };
     }, [autoHeight, overlayScope, rowHeight]);
-
     useEffect(() => {
         const unsubscribe: () => void = grid.on("cellsRefresh", ({ columnIds }) => {
             const columnsToRefresh: Set<string> | undefined = columnIds ? new Set(columnIds) : undefined;
             for (const layer of [layers.left, layers.central, layers.right]) {
                 for (const pane of layer.panes) pane.refreshCells(columnsToRefresh);
             }
+            syncActiveCellPresentation(grid.getState().activeCell);
         });
         return unsubscribe;
     }, [grid, layers]);
@@ -1862,6 +2081,7 @@ export function OmniGrid<T>({
                 <div
                     key={item.column.id}
                     role="columnheader"
+                    aria-colindex={getVisibleNavigationColumns().findIndex((column) => column.id === item.column.id) + 1}
                     className={className}
                     data-sort={item.column.sortState}
                     data-sort-index={item.column.sortIndex}
@@ -2113,6 +2333,7 @@ export function OmniGrid<T>({
                     <div
                         key={`group-row-${depth}`}
                         role="row"
+                        aria-rowindex={depth + 1}
                         className="omnigrid-header-row omnigrid-header-group-row"
                         style={{
                             height: headerRowHeight,
@@ -2128,6 +2349,7 @@ export function OmniGrid<T>({
                 ))}
                 <div
                     role="row"
+                    aria-rowindex={headerRowCount + 1}
                     className="omnigrid-header-row"
                     style={{
                         height: headerRowHeight,
@@ -2197,8 +2419,10 @@ export function OmniGrid<T>({
                         >
                             <div
                                 ref={horizontalViewportRef}
-                                role="table"
+                                role="grid"
                                 aria-label={ariaLabel}
+                                aria-rowcount={grid.getRows().length + headerRowCount + 1}
+                                aria-colcount={getVisibleNavigationColumns().length}
                                 data-horizontal-scroll-viewport="true"
                                 className={viewportClassName}
                                 onScroll={handleScroll}

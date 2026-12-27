@@ -215,6 +215,13 @@ export function useGrid<T>(options: ReactGridOptions<T>): UseGridResult<T> {
         grid.setLoading(!!options.loading);
     }, [grid, options.loading]);
 
+    const editableSyncedRef = useRef(options.editable);
+    useEffect(() => {
+        if (grid.isDestroyed() || options.editable === editableSyncedRef.current) return;
+        editableSyncedRef.current = options.editable;
+        grid.setEditable(options.editable);
+    }, [grid, options.editable]);
+
     return {
         grid,
         state,

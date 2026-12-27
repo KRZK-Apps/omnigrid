@@ -45,7 +45,7 @@ describe("Svelte-native renderers", () => {
         try {
             flushSync();
             expect(target.querySelector('[role="columnheader"]')?.textContent).toBe("Custom Name");
-            expect(target.querySelector('[role="cell"] strong')?.textContent).toBe("Row 0 (0)");
+            expect(target.querySelector('[role="gridcell"] strong')?.textContent).toBe("Row 0 (0)");
             const initialSnippetMounts: number = snippetCellLifecycle.mounted;
             expect(initialSnippetMounts).toBeGreaterThan(0);
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { SlotRenderContext, UIInputControl } from "@omnigrid/core";
+import type { EditCommitContext, SlotRenderContext, UIInputControl } from "@omnigrid/core";
 
 import type { CellRoot } from "./reactRoot.js";
 import type { CellTooltipRenderer, ReactGridOptions } from "./reactColumnDef.js";
@@ -62,9 +62,20 @@ export interface PooledRowCallbacks<T> {
     resolveCellClasses(cellInfo: PooledCellRenderInfo<T>): string | undefined;
     resolveCellFlashTimestamp(cellInfo: PooledCellRenderInfo<T>): number | undefined;
     resolveCellStyle(cellInfo: PooledCellRenderInfo<T>): import("@omnigrid/core").RowStyle | undefined;
+    isCellEditable(row: import("@omnigrid/core").PooledRow<T>, column: import("@omnigrid/core").ColumnLeafDef<T>): boolean;
+    isCellActive(cellInfo: PooledCellRenderInfo<T>): boolean;
+    getAriaRowIndex(rowIndex: number): number;
+    getAriaColumnIndex(columnId: string): number;
+    onCellFocus(row: import("@omnigrid/core").PooledRow<T>, column: import("@omnigrid/core").ColumnLeafDef<T>): void;
+    onCellKeyDown(
+        row: import("@omnigrid/core").PooledRow<T>,
+        column: import("@omnigrid/core").ColumnLeafDef<T>,
+        event: KeyboardEvent,
+    ): void;
     onRowClick(row: import("@omnigrid/core").PooledRow<T>, modifiers: PooledRowModifiers): void;
     onRowHover(row: import("@omnigrid/core").PooledRow<T>, hovered: boolean): void;
     onCellClick(row: import("@omnigrid/core").PooledRow<T>, column: import("@omnigrid/core").ColumnLeafDef<T>, modifiers: PooledRowModifiers): void;
+    onCellDoubleClick(row: import("@omnigrid/core").PooledRow<T>, column: import("@omnigrid/core").ColumnLeafDef<T>): void;
     createRoot(container: HTMLDivElement): CellRoot;
     onRowHeightChange?(rowIndex: number, height: number): void;
     /**
@@ -110,6 +121,12 @@ export type OverlayComponent<T> =
 interface GridPropsBase<T> extends Omit<ReactGridOptions<T>, "overlayComponents"> {
     className?: string;
     style?: import("react").CSSProperties;
+    /**
+     * Called after a cell edit passes parsing and validation. Update the controlled `data` from this callback.
+     *
+     * @api
+     */
+    onCellEditCommit?: (event: EditCommitContext<T>) => void;
     /**
      * Accessible name applied to the grid's table.
      *

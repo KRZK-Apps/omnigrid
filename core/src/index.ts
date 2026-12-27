@@ -5,6 +5,8 @@ export { IconRegistry } from "./icons.js";
 export type { IconDefinition, IconName } from "./icons.js";
 export { Grid } from "./grid.js";
 export { Grid as GridCore } from "./grid.js";
+export { createCellEditorDescriptor, getCellEditorType } from "./cellEditing.js";
+export { getGridNavigationTarget } from "./gridNavigation.js";
 export { SlotManager } from "./slots.js";
 export { Store } from "./store.js";
 export type { SetStateOptions, StateUpdater } from "./store.js";
@@ -51,9 +53,16 @@ export type {
     ColumnHeaderExtension,
     ColumnHeaderExtensionPosition,
     CellRenderParams,
+    ActiveCell,
+    CellEditabilityContext,
     CellClassRules,
+    CellEditorConfig,
+    CellEditorType,
     CellSpan,
     CellSpanningParams,
+    EditCommitContext,
+    EditablePredicate,
+    EditingCell,
     CheckboxControl,
     CheckboxRenderParams,
     ColSpanDef,
@@ -132,6 +141,7 @@ export type {
     ViewportState,
     VirtualItem,
 } from "./types.js";
+export type { GridNavigationContext, GridNavigationTarget } from "./gridNavigation.js";
 export {
     applyDefaultColumnDef,
     getColumnGroups,
