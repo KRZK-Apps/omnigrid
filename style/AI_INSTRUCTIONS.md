@@ -10,7 +10,7 @@ here — they come from a theme package via CSS custom properties.
 ## Rules
 
 - All selectors use the `omnigrid-` prefix (`.omnigrid`, `.omnigrid-row`, `.omnigrid-header-cell`,
-  `.omnigrid-icon-button`, …) and the ARIA roles used by the adapter (`[role="cell"]`, …).
+  `.omnigrid-icon-button`, …) and the ARIA roles used by the adapter (`[role="gridcell"]`, …).
 - Geometry: the virtualized viewport uses absolute positioning; rows are moved with
   `transform: translateY(...)` — never layer geometry on `top` in CSS.
 - Layout/value tokens are consumed from `--omnigrid-*` variables set by themes and the adapter;
@@ -18,7 +18,7 @@ here — they come from a theme package via CSS custom properties.
 - Semantic classes (`omnigrid-row-selected`, `omnigrid-row-unselectable`, `omnigrid-row-hover`)
   only apply theming hooks:
   ```css
-  .omnigrid-row-selected [role="cell"] { background: var(--omnigrid-cell-selected-background); }
+  .omnigrid-row-selected [role="gridcell"] { background: var(--omnigrid-cell-selected-background); }
   ```
   The plugin adds the class; the theme owns the color.
 - Package `src/index.css` (entry) + `src/index.js` (re-export for `import "@omnigrid/style"`).

@@ -17,10 +17,6 @@ export function TextControl({ descriptor, resolveIcon }: { descriptor: UIInputCo
         if (event.key === "Enter") descriptor.onEnter?.();
     };
 
-    const handleClear = (): void => {
-        descriptor.onChange("");
-    };
-
     return createElement("div", { className: "omnigrid-control-input-wrapper" }, [
         createElement("input", {
             key: "input",
@@ -30,22 +26,13 @@ export function TextControl({ descriptor, resolveIcon }: { descriptor: UIInputCo
             value: descriptor.value,
             placeholder: descriptor.placeholder,
             disabled: descriptor.disabled,
+            "aria-invalid": descriptor.ariaInvalid || undefined,
             style: descriptor.width ? { width: descriptor.width } : undefined,
             "aria-label": descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder,
+            tabIndex: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ? -1 : undefined,
+            autoFocus: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ?? false,
             onChange: handleChange,
             onKeyDown: handleKeyDown,
         }),
-        descriptor.value.length > 0 &&
-            createElement(
-                "button",
-                {
-                    key: "clear",
-                    type: "button",
-                    className: "omnigrid-control-clear",
-                    "aria-label": "Clear",
-                    onClick: handleClear,
-                },
-                "×",
-            ),
     ]);
 }

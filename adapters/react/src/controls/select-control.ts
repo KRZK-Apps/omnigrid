@@ -14,7 +14,13 @@ import { useOmnigridPortalContainer } from "../portalContext.js";
  * The portaled listbox is anchored to the trigger button and repositioned
  * while any ancestor scrolls.
  */
-export function SelectControl({ descriptor, resolveIcon }: { descriptor: UISelectControl; resolveIcon?: (name: string) => ReactNode }): ReactNode {
+export function SelectControl({
+    descriptor,
+    resolveIcon,
+}: {
+    descriptor: UISelectControl;
+    resolveIcon?: (name: string) => ReactNode;
+}): ReactNode {
     const [isOpen, setIsOpen] = useState<boolean>(false);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
     const [anchorRect, setAnchorRect] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -41,6 +47,11 @@ export function SelectControl({ descriptor, resolveIcon }: { descriptor: UISelec
         }
         setFocusedIndex(selectedIndex === -1 ? 0 : selectedIndex);
     }, [isOpen, selectedIndex]);
+
+    useEffect(() => {
+        if (!isOpen || focusedIndex === null) return;
+        listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[focusedIndex]?.focus();
+    }, [isOpen, focusedIndex]);
 
     const close: () => void = useCallback((): void => {
         setIsOpen(false);
@@ -77,6 +88,11 @@ export function SelectControl({ descriptor, resolveIcon }: { descriptor: UISelec
 
     const handleButtonKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void = useCallback(
         (event: KeyboardEvent<HTMLButtonElement>): void => {
+            if (event.key === "Enter" && descriptor.onEnter) {
+                event.preventDefault();
+                descriptor.onEnter();
+                return;
+            }
             if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 setIsOpen(true);
@@ -105,6 +121,7 @@ export function SelectControl({ descriptor, resolveIcon }: { descriptor: UISelec
                     setFocusedIndex(descriptor.options.length - 1);
                     break;
                 case "Enter":
+                case " ":
                     event.preventDefault();
                     if (focusedIndex !== null) selectOption(focusedIndex);
                     break;
@@ -238,10 +255,17 @@ export function SelectControl({ descriptor, resolveIcon }: { descriptor: UISelec
                 "aria-expanded": isOpen,
                 "aria-controls": listboxId,
                 "aria-label": descriptor.ariaLabel ?? descriptor.label,
-                className: ["omnigrid-select-button", descriptor.disabled ? "omnigrid-select-button-disabled" : null]
+                "aria-invalid": descriptor.ariaInvalid || undefined,
+                className: [
+                    "omnigrid-select-button",
+                    descriptor.disabled ? "omnigrid-select-button-disabled" : null,
+                    descriptor.className,
+                ]
                     .filter(Boolean)
                     .join(" "),
                 disabled: descriptor.disabled,
+                tabIndex: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ? -1 : undefined,
+                autoFocus: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ?? false,
                 onClick: (event): void => {
                     event.stopPropagation();
                     setIsOpen((previous: boolean) => !previous);

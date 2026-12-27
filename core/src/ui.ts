@@ -26,6 +26,8 @@ export interface UIControlBase {
      * @api
      */
     ariaLabel?: string;
+    /** Marks the underlying form control as invalid. @api */
+    ariaInvalid?: boolean;
     /**
      * Name of a core icon (e.g. `"filter"`) rendered to the left of the control body.
      * Resolved by the adapter through the grid's icon registry; supported by
@@ -110,6 +112,8 @@ export interface UISelectControl extends UIControlBase {
     options: UISelectOption[];
     /** Called with the newly selected value. */
     onChange: (value: string) => void;
+    /** Called when Enter is pressed while the closed select button is focused. */
+    onEnter?: () => void;
 }
 
 /** Checkbox. @api */

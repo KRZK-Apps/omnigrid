@@ -42,6 +42,7 @@ export function useGrid<T>(options: GridOptions<T>): UseGridResult<T> {
     let lastHeaderRowHeight: GridOptions<T>["headerRowHeight"] = options.headerRowHeight;
     let lastScale: GridOptions<T>["scale"] = options.scale;
     let lastLoading: GridOptions<T>["loading"] = options.loading;
+    let lastEditable: GridOptions<T>["editable"] = options.editable;
     let loadingInitialized: boolean = false;
     const autoColumnIds: Set<string> = new Set(
         options.columns === undefined
@@ -135,6 +136,10 @@ export function useGrid<T>(options: GridOptions<T>): UseGridResult<T> {
             lastLoading = nextOptions.loading;
             loadingInitialized = true;
             if (nextOptions.loading !== undefined) grid.setLoading(!!nextOptions.loading);
+        }
+        if (nextOptions.editable !== lastEditable) {
+            lastEditable = nextOptions.editable;
+            grid.setEditable(nextOptions.editable);
         }
     }
 

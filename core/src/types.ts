@@ -4,7 +4,7 @@ import type { OverlayOptions, OverlayState, OverlayType } from "./overlays.js";
 import type { DataPipeline, PipelineProcessor, PipelineStage } from "./pipeline.js";
 import type { SlotManager } from "./slots.js";
 import type { StateUpdater } from "./store.js";
-import type { UIPopupAnchor, UIPopupDescriptor } from "./ui.js";
+import type { UISelectOption, UIPopupAnchor, UIPopupDescriptor } from "./ui.js";
 
 export type { PipelineProcessor, PipelineStage } from "./pipeline.js";
 
@@ -311,6 +311,67 @@ export interface CellRenderParams<T> {
 
 export type CellClassRules<T> = Record<string, (params: CellRenderParams<T>) => boolean>;
 
+/** Context used to determine whether a cell may be edited. @api */
+export interface CellEditabilityContext<T> {
+    /** Row containing the cell. */
+    row: T;
+    /** Current raw cell value. */
+    value: unknown;
+    /** Zero-based index in the processed dataset. */
+    rowIndex: number;
+    /** Leaf column definition. */
+    column: ColumnLeafDef<T>;
+}
+
+/** A static or row-aware cell editability rule. @api */
+export type EditablePredicate<T> = boolean | ((context: CellEditabilityContext<T>) => boolean);
+
+/** Current edit session for one cell. @api */
+export interface EditingCell {
+    /** Stable row identifier. */
+    rowId: RowId;
+    /** Column identifier. */
+    columnId: string;
+    /** Zero-based index in the processed dataset when editing began. */
+    rowIndex: number;
+    /** Cell value when editing began. */
+    initialValue: unknown;
+    /** Uncommitted editor value. */
+    draftValue: unknown;
+    /** Validation message for the current draft, if any. */
+    error?: string;
+}
+
+/** Active grid cell, distinct from a cell that is currently being edited. @api */
+export interface ActiveCell {
+    /** Zero-based row index in the displayed row model. */
+    rowIndex: number;
+    /** Column identifier. */
+    columnId: string;
+}
+
+/** Payload emitted when a cell edit is committed. @api */
+export interface EditCommitContext<T> {
+    /** Stable row identifier. */
+    rowId: RowId;
+    /** Row at commit time. */
+    row: T;
+    /** Zero-based index in the processed dataset at commit time. */
+    rowIndex: number;
+    /** Column identifier. */
+    columnId: string;
+    /** Value before editing. */
+    oldValue: unknown;
+    /** Parsed value submitted by the editor. */
+    newValue: unknown;
+}
+
+/** Built-in editor kind available to a leaf column. @api */
+export type CellEditorType = "text" | "number" | "date" | "checkbox" | "select";
+
+/** Built-in editor configuration; select editors require their option list. @api */
+export type CellEditorConfig = Exclude<CellEditorType, "select"> | { type: "select"; options: UISelectOption[] };
+
 /**
  * Inline styles applied to all cells in a column.
  *
@@ -525,6 +586,19 @@ export interface ColumnLeafDef<T> extends BaseColumnDef<T> {
     stopHeaderClick?: boolean;
     /** Computes the cell value from the row; takes precedence over `field`. */
     valueGetter?: (row: T) => unknown;
+    /**
+     * Whether this column is editable. Takes precedence over grid-level
+     * `editable`; valueGetter-only columns remain read-only.
+     * @default false
+     * @api
+     */
+    editable?: EditablePredicate<T>;
+    /** Built-in editor; defaults to the current value's type. Select editors include their options. @api */
+    editor?: CellEditorConfig;
+    /** Converts the editor draft into the value stored by the host. @api */
+    parseValue?: (value: unknown, row: T) => unknown;
+    /** Returns `true`/`null` for valid input, or a message to keep editing. @api */
+    validateValue?: (value: unknown, row: T) => string | true | null;
     /** Formats the raw cell value for display. */
     valueFormatter?: (value: unknown) => string;
     /** Replaces the default cell content with custom content. */
@@ -710,6 +784,13 @@ export interface GridOptions<T> {
     getColumnHeader?: (field: string) => string;
     /** Properties applied to every leaf column unless overridden. @api */
     defaultColumnDef?: DefaultColumnDef<T>;
+    /**
+     * Whether cells are editable when their column does not define `editable`.
+     * Cells default to read-only, and valueGetter-only columns cannot be edited.
+     * @default false
+     * @api
+     */
+    editable?: EditablePredicate<T>;
     /** Returns a stable row ID; defaults to the row's current index. Use a stable ID to preserve row identity when rows are reordered. */
     getRowId?: (row: T, index: number) => RowId;
     /**
@@ -980,6 +1061,10 @@ export interface CoreGridState<T> {
     flashedCells: Map<string, number>;
     /** Active overlay state — updated automatically by the grid's overlay manager. */
     overlay: OverlayState;
+    /** The cell currently holding grid focus, or `null` before a cell is activated. @api */
+    activeCell: ActiveCell | null;
+    /** Active cell edit session, or `null` when no cell is being edited. @api */
+    editingCell: EditingCell | null;
 }
 
 /**
@@ -1061,6 +1146,12 @@ export interface GridEvents<T> {
     popupChange: UIPopupDescriptor | null;
     /** Fired when the user asks for a column's filter menu (e.g. clicks the header filter icon). */
     filterMenuRequest: { columnId: string; anchor: UIPopupAnchor };
+    /** Fired when a cell enters edit mode. @api */
+    cellEditStart: EditingCell;
+    /** Fired when a cell edit is committed; the host remains responsible for updating row data. @api */
+    cellEditCommit: EditCommitContext<T>;
+    /** Fired when an active cell edit is cancelled. @api */
+    cellEditCancel: EditingCell;
 }
 
 /** Options for updating plugin-contributed grid state. @api */
@@ -1485,6 +1576,38 @@ export interface CoreGridApi<T> {
      * @api
      */
     applyTransaction(transaction: RowTransaction<T>): TransactionResult<T>;
+    /**
+     * Checks whether a data-backed cell can be edited by its column or grid rule.
+     * @param rowId - Stable row identifier.
+     * @param columnId - Column identifier.
+     * @param rowIndex - Known processed row index, used by adapters to avoid scanning the dataset.
+     * @api
+     */
+    isCellEditable(rowId: RowId, columnId: string, rowIndex?: number): boolean;
+    /** Sets the active cell without entering edit mode. @api */
+    setActiveCell(activeCell: ActiveCell | null): void;
+    /** Replaces the grid-level fallback editability rule. @api */
+    setEditable(editable?: EditablePredicate<T>): void;
+    /**
+     * Starts editing a data-backed cell, if it is editable.
+     * @param rowId - Stable row identifier.
+     * @param columnId - Column identifier.
+     * @param rowIndex - Known processed row index, used by adapters to avoid scanning the dataset.
+     * @returns Whether an edit session was started.
+     * @api
+     */
+    startEdit(rowId: RowId, columnId: string, rowIndex?: number): boolean;
+    /** Updates the current cell's uncommitted value. @api */
+    updateDraft(value: unknown): void;
+    /**
+     * Parses and validates the current draft, then emits `cellEditCommit`.
+     * The grid does not mutate the row dataset.
+     * @returns Whether the draft was committed.
+     * @api
+     */
+    commitEdit(): boolean;
+    /** Cancels the active edit session and emits `cellEditCancel`. @api */
+    cancelEdit(): void;
     /**
      * Records the measured DOM height of a row (variable-height mode).
      * Heights below 1px delta are ignored to prevent feedback loops between

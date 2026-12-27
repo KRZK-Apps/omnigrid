@@ -69,9 +69,9 @@ describe("pinned columns", () => {
             const centerPane: HTMLElement | null = target.querySelector('[data-row-content="true"] .omnigrid-scrollable');
             const rightPane: HTMLElement | null = target.querySelector('[data-row-content="true"] .omnigrid-pinned-right');
             const rowContent: HTMLElement | null = target.querySelector('[data-row-content="true"]');
-            const leftCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="left"] [role="cell"]');
-            const centerCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="center"] [role="cell"]');
-            const rightCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="right"] [role="cell"]');
+            const leftCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="left"] [role="gridcell"]');
+            const centerCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="center"] [role="gridcell"]');
+            const rightCell: HTMLElement | null = target.querySelector('[data-pool-layer-name="right"] [role="gridcell"]');
 
             expect(leftHeaderPane?.style.position).toBe("sticky");
             expect(leftHeaderPane?.style.left).toBe("0px");
@@ -122,10 +122,10 @@ describe("pinned columns", () => {
             expect(target.querySelector<HTMLElement>(".omnigrid-header-scrollbar-cap")?.style.flexBasis).toBe("10px");
             expect(rowContent?.style.width).toBe(`${grid.getViewportData().totalWidth + 10}px`);
             expect(target.querySelector<HTMLElement>(".omnigrid-header-viewport")?.style.width).toBe(`${grid.getViewportData().totalWidth + 10}px`);
-            expect(target.querySelector('[data-pool-layer-name="left"] [role="cell"]')?.textContent).toBe("Left 0");
-            expect(target.querySelector('[data-pool-layer-name="right"] [role="cell"]')?.textContent).toBe("Right 0");
-            expect(target.querySelector<HTMLElement>('[data-pool-layer-name="left"] [role="cell"]')?.style.left).toBe("0px");
-            expect(target.querySelector<HTMLElement>('[data-pool-layer-name="right"] [role="cell"]')?.style.left).toBe("0px");
+            expect(target.querySelector('[data-pool-layer-name="left"] [role="gridcell"]')?.textContent).toBe("Left 0");
+            expect(target.querySelector('[data-pool-layer-name="right"] [role="gridcell"]')?.textContent).toBe("Right 0");
+            expect(target.querySelector<HTMLElement>('[data-pool-layer-name="left"] [role="gridcell"]')?.style.left).toBe("0px");
+            expect(target.querySelector<HTMLElement>('[data-pool-layer-name="right"] [role="gridcell"]')?.style.left).toBe("0px");
             expect(grid.getViewportData().pinnedLeftColumns).toHaveLength(1);
             expect(grid.getViewportData().pinnedRightColumns).toHaveLength(1);
         } finally {

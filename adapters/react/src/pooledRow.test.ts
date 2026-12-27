@@ -84,6 +84,10 @@ class FakeElement {
         // No-op: attributes are not asserted.
     }
 
+    public removeAttribute(_name: string): void {
+        // No-op: attributes are not asserted.
+    }
+
     public addEventListener(_type: string, _handler: (event: unknown) => void): void {
         // No-op: interaction is not under test.
     }
@@ -186,9 +190,16 @@ function makeHarness(options: MakeOptions = {}): Harness {
         resolveCellClasses: () => (options.flashState?.timestamp !== undefined ? "omnigrid-cell-flashed" : undefined),
         resolveCellFlashTimestamp: () => options.flashState?.timestamp,
         resolveCellStyle: () => undefined,
+        isCellEditable: () => false,
+        isCellActive: () => false,
+        getAriaRowIndex: () => 1,
+        getAriaColumnIndex: () => 1,
+        onCellFocus: () => {},
+        onCellKeyDown: () => {},
         onRowClick: () => {},
         onRowHover: () => {},
         onCellClick: () => {},
+        onCellDoubleClick: () => {},
         createRoot: (container) => {
             createRootCalls.push(container as unknown as FakeElement);
             return {

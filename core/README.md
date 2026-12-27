@@ -25,7 +25,7 @@ available; the Svelte 5 adapter is under development.
 ## Quick start
 
 ```ts
-import { Grid, type ColumnDef } from "@omnigrid/core";
+import { type ColumnDef, Grid } from "@omnigrid/core";
 
 interface Row {
     id: string;
@@ -38,11 +38,30 @@ const grid = new Grid<Row>({
     data: [{ id: "1", name: "Ada" }],
     columns,
     getRowId: (row) => row.id,
+    editable: true,
+});
+
+grid.on("cellEditCommit", ({ row, columnId, newValue }) => {
+    if (columnId === "name") {
+        grid.applyTransaction({ update: [{ ...row, name: String(newValue) }] });
+    }
 });
 ```
 
-For UI rendering, use the available `@omnigrid/react` adapter. The Svelte 5 adapter is under
-development.
+Cell editing is read-only by default. Set `editable` on the grid or a column; a column rule takes
+precedence over the grid fallback. Then call
+`startEdit(rowId, columnId)` or use the adapter's double-click / Enter / F2 triggers. The core
+tracks an uncommitted draft, validates it on commit, and emits `cellEditCommit`; it never mutates
+the host's data. Enter or leaving the editor commits the draft; Escape cancels it. Space toggles a
+checkbox editor, and date editors provide Clear and Today actions in the calendar. Columns backed
+only by `valueGetter` remain read-only.
+Adapters provide shared text, number, date, checkbox, and select controls; `column.editor` can choose
+one explicitly. Configure a select editor with `editor: { type: "select", options: [...] }`.
+Adapters render these controls through the same control-renderer path used by filters, and can
+override a control kind with their `controlRenderers` option. Synchronous `parseValue` and
+`validateValue` hooks run before the commit event.
+
+For UI rendering, use `@omnigrid/react` or `@omnigrid/svelte`.
 
 ## Documentation & Links
 

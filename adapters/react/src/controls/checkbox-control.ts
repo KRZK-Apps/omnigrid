@@ -17,6 +17,9 @@ export function CheckboxControl({ descriptor }: { descriptor: UICheckboxDescript
         checked: descriptor.checked,
         disabled: descriptor.disabled,
         "aria-label": accessibleLabel,
+        "aria-invalid": descriptor.ariaInvalid || undefined,
+        tabIndex: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ? -1 : undefined,
+        autoFocus: descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ?? false,
         onChange: (event: ChangeEvent<HTMLInputElement>) => descriptor.onChange(event.target.checked),
     });
 

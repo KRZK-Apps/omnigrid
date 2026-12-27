@@ -1,4 +1,4 @@
-import type { ChangeEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type { ChangeEvent, FocusEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { createElement, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -82,13 +82,12 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
     viewRef.current = { year: viewYear, month: viewMonth };
     const inputRef = useRef<HTMLInputElement | null>(null);
     const buttonRef = useRef<HTMLButtonElement | null>(null);
-    const clearRef = useRef<HTMLButtonElement | null>(null);
     const wrapperRef = useRef<HTMLDivElement | null>(null);
     const calendarRef = useRef<HTMLDivElement | null>(null);
     const [anchorRect, setAnchorRect] = useState<{ x: number; y: number; width: number } | null>(null);
 
     const selectedDate: Date | null = parseDate(descriptor.value);
-    const hasValue: boolean = !!descriptor.value;
+    const isCellEditor: boolean = descriptor.className?.split(/\s+/).includes("omnigrid-cell-editor-control") ?? false;
 
     const today: Date = new Date();
     const todayKey: string = formatDate(today);
@@ -99,7 +98,9 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
         // Allow free text; onBlur/Enter commits via parent debounce.
     };
 
-    const handleInputBlur = (): void => {
+    const handleInputBlur = (event: FocusEvent<HTMLInputElement>): void => {
+        const target: EventTarget | null = event.relatedTarget;
+        if (target instanceof Node && calendarRef.current?.contains(target)) return;
         setIsOpen(false);
     };
 
@@ -107,15 +108,75 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
         if (event.key === "Enter") {
             descriptor.onEnter?.();
             setIsOpen(false);
+        } else if (event.key === " ") {
+            event.preventDefault();
+            setIsOpen(true);
         } else if (event.key === "Escape") {
             setIsOpen(false);
+            inputRef.current?.focus({ preventScroll: true });
         }
     };
 
-    const handleClear = (event: MouseEvent): void => {
+    const handleCalendarKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            setIsOpen(false);
+            inputRef.current?.focus({ preventScroll: true });
+            return;
+        }
+        const target: EventTarget | null = event.target;
+        const dayButton: HTMLButtonElement | null =
+            target instanceof Element ? target.closest<HTMLButtonElement>("[data-date]") : null;
+        const focusedDate: Date | null = dayButton?.dataset.date ? parseDate(dayButton.dataset.date) : null;
+        if (!focusedDate) return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectDate(focusedDate);
+            return;
+        }
+        let nextDate: Date = new Date(focusedDate);
+        if (event.key === "ArrowLeft" && !event.altKey) nextDate.setDate(nextDate.getDate() - 1);
+        else if (event.key === "ArrowRight" && !event.altKey) nextDate.setDate(nextDate.getDate() + 1);
+        else if (event.key === "ArrowUp") nextDate.setDate(nextDate.getDate() - 7);
+        else if (event.key === "ArrowDown") nextDate.setDate(nextDate.getDate() + 7);
+        else if (event.key === "Home") nextDate.setDate(nextDate.getDate() - ((nextDate.getDay() + 6) % 7));
+        else if (event.key === "End") nextDate.setDate(nextDate.getDate() + (6 - ((nextDate.getDay() + 6) % 7)));
+        else if (
+            (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) ||
+            event.key === "PageUp" ||
+            event.key === "PageDown"
+        ) {
+            const delta: number = event.key === "PageUp" || event.key === "ArrowLeft" ? -1 : 1;
+            const day: number = nextDate.getDate();
+            if ((event.key === "PageUp" || event.key === "PageDown") && (event.ctrlKey || event.metaKey)) {
+                const year: number = nextDate.getFullYear() + delta;
+                nextDate = new Date(year, nextDate.getMonth(), Math.min(day, daysInMonth(year, nextDate.getMonth())));
+            } else {
+                const month: number = nextDate.getMonth() + delta;
+                nextDate = new Date(nextDate.getFullYear(), month, Math.min(day, daysInMonth(nextDate.getFullYear(), month)));
+            }
+        } else return;
+        event.preventDefault();
+        if (nextDate.getMonth() !== viewRef.current.month || nextDate.getFullYear() !== viewRef.current.year) {
+            viewRef.current = { year: nextDate.getFullYear(), month: nextDate.getMonth() };
+            setViewYear(nextDate.getFullYear());
+            setViewMonth(nextDate.getMonth());
+        }
+        window.requestAnimationFrame(() => calendarRef.current?.querySelector<HTMLButtonElement>(`[data-date="${formatDate(nextDate)}"]`)?.focus({ preventScroll: true }));
+    };
+
+    const handleClear = (event: ReactMouseEvent<HTMLButtonElement>): void => {
         event.stopPropagation();
         descriptor.onChange("");
         setIsOpen(false);
+        inputRef.current?.focus({ preventScroll: true });
+    };
+
+    const handleToday = (event: ReactMouseEvent<HTMLButtonElement>): void => {
+        event.stopPropagation();
+        descriptor.onChange(todayKey);
+        setIsOpen(false);
+        inputRef.current?.focus({ preventScroll: true });
     };
 
     const handleToggle = (event: MouseEvent): void => {
@@ -123,11 +184,15 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
         setIsOpen((prev) => !prev);
     };
 
+    const selectDate = (date: Date): void => {
+        descriptor.onChange(formatDate(date));
+        setIsOpen(false);
+        inputRef.current?.focus({ preventScroll: true });
+    };
+
     const handleSelectDay = (day: number, event: ReactMouseEvent): void => {
         event.stopPropagation();
-        const d: Date = new Date(viewYear, viewMonth, day);
-        descriptor.onChange(formatDate(d));
-        setIsOpen(false);
+        selectDate(new Date(viewYear, viewMonth, day));
     };
 
     const handlePrevMonth = (event: ReactMouseEvent<HTMLButtonElement>): void => {
@@ -196,7 +261,19 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
             window.removeEventListener("scroll", reposition);
             window.removeEventListener("resize", reposition);
         };
-    }, [isOpen]);
+    }, [isOpen, descriptor.value]);
+
+    useEffect(() => {
+        if (!isOpen || !anchorRect) return;
+        const view: { year: number; month: number } = viewRef.current;
+        const focusDate: Date =
+            selectedDate && selectedDate.getFullYear() === view.year && selectedDate.getMonth() === view.month
+                ? selectedDate
+                : new Date(view.year, view.month, 1);
+        calendarRef.current
+            ?.querySelector<HTMLButtonElement>(`[data-date="${formatDate(focusDate)}"]`)
+            ?.focus({ preventScroll: true });
+    }, [isOpen, anchorRect, descriptor.value]);
 
     // Close the calendar when clicking outside the trigger and the calendar itself.
     useEffect(() => {
@@ -227,6 +304,9 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                   ref: calendarRef,
                   role: "dialog",
                   "aria-label": "Date picker",
+                  "aria-description":
+                      "Use arrow keys to move by day. Page Up and Page Down change month; Alt plus Left or Right also changes month. Ctrl or Command plus Page Up or Page Down changes year.",
+                  onKeyDown: handleCalendarKeyDown,
                   style: {
                       position: "fixed",
                       left: anchorRect.x,
@@ -254,6 +334,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                           type: "button",
                           "aria-label": "Previous month",
                           onClick: handlePrevMonth,
+                          tabIndex: isCellEditor ? -1 : undefined,
                           style: {
                               border: "none",
                               background: "transparent",
@@ -268,7 +349,11 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                   ),
                   createElement(
                       "span",
-                      { className: "omnigrid-date-picker-month", style: { fontSize: headerFontSize, fontWeight: "600" } },
+                      {
+                          className: "omnigrid-date-picker-month",
+                          "aria-live": "polite",
+                          style: { fontSize: headerFontSize, fontWeight: "600" },
+                      },
                       `${months[viewMonth]} ${viewYear}`,
                   ),
                   createElement(
@@ -277,6 +362,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                           type: "button",
                           "aria-label": "Next month",
                           onClick: handleNextMonth,
+                          tabIndex: isCellEditor ? -1 : undefined,
                           style: {
                               border: "none",
                               background: "transparent",
@@ -294,6 +380,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                   "div",
                   {
                       className: "omnigrid-date-picker-grid",
+                          role: "grid",
                       style: {
                           display: "grid",
                           gridTemplateColumns: `repeat(7, ${daySize})`,
@@ -306,7 +393,14 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                           {
                               key: day,
                               className: "omnigrid-date-picker-weekday",
-                              style: { textAlign: "center", fontSize: weekdayFontSize, color: "var(--omnigrid-overlay-icon-color)", fontWeight: "600" },
+                              role: "columnheader",
+                              style: {
+                                  textAlign: "center",
+                                  fontSize: weekdayFontSize,
+                                  color: "var(--omnigrid-cell-color)",
+                                  background: "var(--omnigrid-grid-background)",
+                                  fontWeight: "600",
+                              },
                           },
                           day,
                       ),
@@ -330,7 +424,11 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                                   .filter(Boolean)
                                   .join(" "),
                               "aria-selected": selected || undefined,
+                              "aria-label": `${months[viewMonth]} ${day}, ${viewYear}`,
+                              "data-date": key,
+                              role: "gridcell",
                               onClick: (event) => handleSelectDay(day, event),
+                              tabIndex: isCellEditor || (!selected && !isToday && day !== 1) ? -1 : undefined,
                               style: {
                                   width: daySize,
                                   height: daySize,
@@ -338,7 +436,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                                       ? `1px solid var(--omnigrid-accent)`
                                       : "none",
                                   background: selected
-                                      ? "var(--omnigrid-accent)"
+                                      ? "var(--omnigrid-cell-selected-background)"
                                       : isToday
                                           ? "var(--omnigrid-cell-hover-background)"
                                           : "transparent",
@@ -348,12 +446,38 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center",
-                                  color: selected ? "#ffffff" : "var(--omnigrid-cell-color)",
+                                  color: "var(--omnigrid-cell-color)",
                               },
                           },
                           day,
                       );
                   }),
+              ),
+              createElement(
+                  "div",
+                  { className: "omnigrid-date-picker-actions" },
+                  createElement(
+                      "button",
+                      {
+                          type: "button",
+                          className: "omnigrid-date-picker-action",
+                          "aria-label": "Clear date",
+                          onClick: handleClear,
+                          tabIndex: isCellEditor ? -1 : undefined,
+                      },
+                      "Clear",
+                  ),
+                  createElement(
+                      "button",
+                      {
+                          type: "button",
+                          className: "omnigrid-date-picker-action",
+                          "aria-label": "Set date to today",
+                          onClick: handleToday,
+                          tabIndex: isCellEditor ? -1 : undefined,
+                      },
+                      "Today",
+                  ),
               ),
           )
         : null;
@@ -381,43 +505,18 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
             placeholder: descriptor.placeholder,
             disabled: descriptor.disabled,
             "aria-label": descriptor.ariaLabel ?? descriptor.label ?? descriptor.placeholder,
+            "aria-invalid": descriptor.ariaInvalid || undefined,
+            tabIndex: isCellEditor ? -1 : undefined,
+            autoFocus: isCellEditor,
             onChange: handleInputChange,
             onBlur: handleInputBlur,
             onKeyDown: handleInputKeyDown,
             readOnly: true,
             style: {
                 paddingRight: inputPaddingRight,
-                fontSize: `calc(12px * ${scale})`,
+                fontSize: isCellEditor ? "inherit" : `calc(12px * ${scale})`,
             },
         }),
-        hasValue &&
-            createElement(
-                "button",
-                {
-                    key: "clear",
-                    ref: clearRef,
-                    type: "button",
-                    className: "omnigrid-date-picker-clear",
-                    "aria-label": "Clear date",
-                    onClick: handleClear,
-                    disabled: descriptor.disabled,
-                    style: {
-                        position: "absolute",
-                        right: `calc(30px * ${scale})`,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        border: "none",
-                        background: "transparent",
-                        cursor: "pointer",
-                        padding: 0,
-                        fontSize: `calc(16px * ${scale})`,
-                        lineHeight: 1,
-                        opacity: 0.6,
-                        color: "var(--omnigrid-cell-color)",
-                    },
-                },
-                "×",
-            ),
         createElement(
             "button",
             {
@@ -428,6 +527,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                 "aria-label": "Open calendar",
                 onClick: handleToggle,
                 disabled: descriptor.disabled,
+                tabIndex: isCellEditor ? -1 : undefined,
                 style: {
                     position: "absolute",
                     right: `calc(6px * ${scale})`,

@@ -212,6 +212,11 @@ export class PooledRowPane<T> {
      */
     public setRowIndex(rowIndex: number): void {
         this.host.dataset.rowIndex = String(rowIndex);
+        const ariaRowIndex: string = String(this.callbacks.getAriaRowIndex(rowIndex));
+        this.host.setAttribute("aria-rowindex", ariaRowIndex);
+        for (const cell of this.cells) {
+            if (cell.column) cell.element.setAttribute("aria-rowindex", ariaRowIndex);
+        }
     }
 
     /**
@@ -362,7 +367,7 @@ export class PooledRowPane<T> {
     private createCell(): CellPane<T> {
         const element = document.createElement("div");
         const contentElement = document.createElement("div");
-        element.setAttribute("role", "cell");
+        element.setAttribute("role", "gridcell");
         element.style.position = "absolute";
         element.style.top = "0";
         element.style.left = "0";
@@ -394,6 +399,27 @@ export class PooledRowPane<T> {
             const column = cell.column;
             if (!row || !column) return;
             this.callbacks.onCellClick(row, column, { ctrlKey: event.ctrlKey || event.metaKey, shiftKey: event.shiftKey });
+            const interactiveTarget: boolean =
+                event.target instanceof Element &&
+                event.target !== element &&
+                event.target.closest("a, button, input, select, textarea, [contenteditable='true']") !== null;
+            if (!interactiveTarget) element.focus({ preventScroll: true });
+        });
+        element.addEventListener("dblclick", (event: MouseEvent) => {
+            event.stopPropagation();
+            const row = this.row;
+            const column = cell.column;
+            if (row && column) this.callbacks.onCellDoubleClick(row, column);
+        });
+        element.addEventListener("keydown", (event: KeyboardEvent) => {
+            const row = this.row;
+            const column = cell.column;
+            if (row && column) this.callbacks.onCellKeyDown(row, column, event);
+        });
+        element.addEventListener("focus", () => {
+            const row = this.row;
+            const column = cell.column;
+            if (row && column) this.callbacks.onCellFocus(row, column);
         });
 
         return cell;
@@ -414,6 +440,14 @@ export class PooledRowPane<T> {
             rowIndex: row.index,
             colSpan: cell.span,
         };
+        const isEditable: boolean = this.callbacks.isCellEditable(row, column);
+        const isActive: boolean = this.callbacks.isCellActive(cellInfo);
+        cell.element.tabIndex = isActive ? 0 : -1;
+        if (isActive) cell.element.setAttribute("data-active", "true");
+        else cell.element.removeAttribute("data-active");
+        cell.element.setAttribute("aria-colindex", String(this.callbacks.getAriaColumnIndex(column.id)));
+        cell.element.setAttribute("aria-rowindex", String(this.callbacks.getAriaRowIndex(row.index)));
+        cell.element.setAttribute("aria-readonly", String(!isEditable));
         this.applyCellPresentation(cell, cellInfo);
         const content = this.callbacks.renderCellContent(cellInfo);
         this.applyContent(cell, content, cellInfo);
@@ -606,6 +640,8 @@ export class PooledRowPane<T> {
 
     private applyRowPresentation(row: PooledRow<T>): void {
         this.host.className = this.callbacks.resolveRowClasses(row) ?? "omnigrid-row";
+        this.host.setAttribute("aria-selected", String(this.host.classList.contains("omnigrid-row-selected")));
+        this.host.setAttribute("aria-rowindex", String(this.callbacks.getAriaRowIndex(row.index)));
 
         for (const key of this.appliedStyleKeys) this.host.style.removeProperty(cssPropertyName(key));
         this.appliedStyleKeys.length = 0;

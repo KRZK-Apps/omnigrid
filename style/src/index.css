@@ -26,7 +26,7 @@
     border: 1px solid var(--omnigrid-grid-border);
 }
 
-[role="cell"] {
+[role="gridcell"] {
     align-items: center;
     background: var(--omnigrid-cell-background);
     border-bottom: 1px solid var(--omnigrid-cell-border);
@@ -37,14 +37,93 @@
     white-space: nowrap;
 }
 
-[role="cell"]:hover {
+[role="gridcell"]:hover {
     background: var(--omnigrid-cell-hover-background);
+}
+
+[role="gridcell"][data-active="true"] {
+    outline: 1px solid var(--omnigrid-cell-active-border, var(--omnigrid-accent));
+    outline-offset: -1px;
+    z-index: 1;
 }
 
 .omnigrid-cell-content {
     max-width: 100%;
     min-width: 0;
     overflow: hidden;
+}
+
+.omnigrid-cell-content.omnigrid-cell-editor-host,
+.omnigrid-cell-content:has(.omnigrid-cell-editor-host) {
+    align-self: stretch;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
+}
+
+.omnigrid-cell-editor-host {
+    align-self: stretch;
+    display: flex;
+    flex: 1 1 auto;
+    height: 100%;
+    min-width: 0;
+    width: 100%;
+}
+
+[role="gridcell"]:has(.omnigrid-cell-editor-host) {
+    outline: 2px solid var(--omnigrid-cell-active-border, var(--omnigrid-accent));
+    outline-offset: -2px;
+    padding: 0;
+}
+
+[role="gridcell"]:has(.omnigrid-cell-editor-host[aria-invalid="true"]) {
+    outline-color: #dc2626;
+}
+
+.omnigrid-cell-editor-control {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+}
+
+.omnigrid-cell-editor-host > .omnigrid-control-input-wrapper,
+.omnigrid-cell-editor-host > .omnigrid-date-picker-wrapper,
+.omnigrid-cell-editor-host > .omnigrid-select-wrapper {
+    flex: 1 1 auto;
+    height: 100%;
+    min-width: 0;
+    width: 100%;
+}
+
+.omnigrid-cell-editor-host .omnigrid-control-input,
+.omnigrid-cell-editor-host .omnigrid-select-button {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    height: 100%;
+    min-height: 0;
+    outline: none;
+}
+
+.omnigrid-cell-editor-host .omnigrid-control-input {
+    padding: 0 calc(28px * var(--omnigrid-scale, 1)) 0 calc(12px * var(--omnigrid-scale, 1));
+}
+
+.omnigrid-cell-editor-host .omnigrid-select-button {
+    padding: 0 calc(12px * var(--omnigrid-scale, 1));
+}
+
+.omnigrid-cell-editor-host:has(.omnigrid-control-checkbox) {
+    align-items: center;
+    justify-content: center;
+}
+
+.omnigrid-cell-editor-host:has(.omnigrid-control-checkbox) .omnigrid-control-checkbox-wrapper {
+    align-items: center;
+    height: 100%;
+    justify-content: center;
+    width: 100%;
 }
 
 .omnigrid-cell-tooltip {
@@ -88,20 +167,24 @@
     flex: 0 0 auto;
 }
 
-.omnigrid-row:hover [role="cell"],
-.omnigrid-row.omnigrid-row-hover [role="cell"] {
+.omnigrid-row:hover [role="gridcell"],
+.omnigrid-row.omnigrid-row-hover [role="gridcell"] {
     background: var(--omnigrid-cell-hover-background) !important;
 }
 
 /* Selected rows: the SelectionPlugin only adds the class, the active theme
    provides the concrete color via --omnigrid-cell-selected-background. */
-.omnigrid-row-selected [role="cell"] {
+.omnigrid-row-selected [role="gridcell"] {
     background: var(--omnigrid-cell-selected-background);
 }
 
-.omnigrid-row-selected:hover [role="cell"],
-.omnigrid-row-selected.omnigrid-row-hover [role="cell"] {
-    background: color-mix(in srgb, var(--omnigrid-cell-selected-background) 50%, var(--omnigrid-cell-hover-background)) !important;
+.omnigrid-row-selected:hover [role="gridcell"],
+.omnigrid-row-selected.omnigrid-row-hover [role="gridcell"] {
+    background: color-mix(
+        in srgb,
+        var(--omnigrid-cell-selected-background) 50%,
+        var(--omnigrid-cell-hover-background)
+    ) !important;
 }
 
 /* Cell flash on update: one-shot CSS animation.
@@ -110,7 +193,7 @@
    the GPU and fades out over --omnigrid-flash-duration (defaults to 1s).
    The adapter resets the animation imperatively on re-flash so it
    restarts every time the cell is updated. */
-[role="cell"] {
+[role="gridcell"] {
     transition: background-color var(--omnigrid-flash-duration, 500ms) ease-out;
 }
 
@@ -127,18 +210,18 @@
     }
 }
 
-.omnigrid-no-row-hover [role="cell"]:hover {
+.omnigrid-no-row-hover [role="gridcell"]:hover {
     background: unset;
 }
 
-.omnigrid-no-row-hover .omnigrid-row:hover [role="cell"],
-.omnigrid-no-row-hover .omnigrid-row-hover [role="cell"] {
+.omnigrid-no-row-hover .omnigrid-row:hover [role="gridcell"],
+.omnigrid-no-row-hover .omnigrid-row-hover [role="gridcell"] {
     background: unset !important;
 }
 
-.omnigrid-row-unselectable [role="cell"],
-.omnigrid-row-unselectable:hover [role="cell"],
-.omnigrid-row-unselectable.omnigrid-row-hover [role="cell"] {
+.omnigrid-row-unselectable [role="gridcell"],
+.omnigrid-row-unselectable:hover [role="gridcell"],
+.omnigrid-row-unselectable.omnigrid-row-hover [role="gridcell"] {
     background: var(--omnigrid-cell-unselectable-background) !important;
     color: var(--omnigrid-cell-unselectable-color);
 }
@@ -189,7 +272,11 @@
         background-color 120ms ease;
     background: color-mix(
         in srgb,
-        var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%,
+        var(
+                --omnigrid-column-resize-color,
+                color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)
+            )
+            33%,
         transparent
     );
 }
@@ -200,7 +287,10 @@
 }
 
 .omnigrid-column-resize-handle::before {
-    background: var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%));
+    background: var(
+        --omnigrid-column-resize-color,
+        color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)
+    );
     bottom: 0;
     content: "";
     display: block;
@@ -225,7 +315,11 @@
 .omnigrid-adapter-svelte .omnigrid-column-resize-handle {
     --omnigrid-resize-handle-tint: color-mix(
         in srgb,
-        var(--omnigrid-column-resize-color, color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)) 33%,
+        var(
+                --omnigrid-column-resize-color,
+                color-mix(in srgb, var(--omnigrid-header-background), light-dark(#000, #fff) 22%)
+            )
+            33%,
         transparent
     );
     background: linear-gradient(to right, var(--omnigrid-resize-handle-tint) 0 50%, transparent 50% 100%);
@@ -235,12 +329,12 @@
     background: linear-gradient(to left, var(--omnigrid-resize-handle-tint) 0 50%, transparent 50% 100%);
 }
 
-.omnigrid-scrollable-has-pinned-right [role="cell"]:last-child,
+.omnigrid-scrollable-has-pinned-right [role="gridcell"]:last-child,
 .omnigrid-scrollable-has-pinned-right .omnigrid-leaf-header-row [role="columnheader"]:last-child {
     border-right-color: transparent;
 }
 
-.omnigrid-pinned-right [role="cell"]:first-child,
+.omnigrid-pinned-right [role="gridcell"]:first-child,
 .omnigrid-pinned-right [role="columnheader"]:first-child {
     border-left: 1px solid var(--omnigrid-grid-border);
 }
@@ -251,11 +345,11 @@
    Borders are kept at 1px width but made transparent so cell content boxes
    (and therefore cell positions) do not change — no per-cell shift and no
    cumulative drift across many columns. */
-.omnigrid-no-column-borders [role="cell"] {
+.omnigrid-no-column-borders [role="gridcell"] {
     border-right-color: transparent;
     border-bottom-color: transparent;
 }
-.omnigrid-no-column-borders .omnigrid-pinned-right [role="cell"]:first-child {
+.omnigrid-no-column-borders .omnigrid-pinned-right [role="gridcell"]:first-child {
     border-left-color: transparent;
 }
 
@@ -472,8 +566,8 @@
     color: var(--omnigrid-cell-color);
     font: inherit;
     line-height: 1;
-    padding: calc(4px * var(--omnigrid-scale, 1)) calc(24px * var(--omnigrid-scale, 1)) calc(4px * var(--omnigrid-scale, 1))
-        calc(6px * var(--omnigrid-scale, 1));
+    padding: calc(4px * var(--omnigrid-scale, 1)) calc(24px * var(--omnigrid-scale, 1))
+        calc(4px * var(--omnigrid-scale, 1)) calc(6px * var(--omnigrid-scale, 1));
     min-height: calc(28px * var(--omnigrid-scale, 1));
     cursor: pointer;
     appearance: none;
@@ -666,7 +760,10 @@
 
 .omnigrid-overlay {
     align-items: center;
-    background: var(--omnigrid-overlay-background, color-mix(in srgb, var(--omnigrid-grid-background) 72%, transparent));
+    background: var(
+        --omnigrid-overlay-background,
+        color-mix(in srgb, var(--omnigrid-grid-background) 72%, transparent)
+    );
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -819,8 +916,8 @@
     font: inherit;
     font-size: calc(1em * var(--omnigrid-scale, 1));
     line-height: 1;
-    padding: calc(4px * var(--omnigrid-scale, 1)) calc(28px * var(--omnigrid-scale, 1)) calc(4px * var(--omnigrid-scale, 1))
-        calc(6px * var(--omnigrid-scale, 1));
+    padding: calc(4px * var(--omnigrid-scale, 1)) calc(28px * var(--omnigrid-scale, 1))
+        calc(4px * var(--omnigrid-scale, 1)) calc(6px * var(--omnigrid-scale, 1));
     min-height: calc(28px * var(--omnigrid-scale, 1));
     width: 100%;
 }
@@ -831,6 +928,17 @@
     line-height: 1;
 }
 
+.omnigrid-control-input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.omnigrid-control-input[type="number"]::-webkit-inner-spin-button,
+.omnigrid-control-input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
 /* Native date picker popup is a browser widget and cannot be themed through
    OmniGrid CSS variables — this is a browser limitation, not a bug. */
 
@@ -839,6 +947,31 @@
     display: inline-flex;
     align-items: center;
     width: 100%;
+}
+
+.omnigrid-date-picker-actions {
+    display: flex;
+    justify-content: space-between;
+    margin-top: calc(6px * var(--omnigrid-scale, 1));
+}
+
+.omnigrid-date-picker-action {
+    background: transparent;
+    border: 0;
+    border-radius: calc(3px * var(--omnigrid-scale, 1));
+    color: var(--omnigrid-accent);
+    cursor: pointer;
+    font: inherit;
+    padding: calc(3px * var(--omnigrid-scale, 1)) calc(6px * var(--omnigrid-scale, 1));
+}
+
+.omnigrid-date-picker-action:hover:not(:disabled) {
+    background: var(--omnigrid-cell-hover-background);
+}
+
+.omnigrid-date-picker-action:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
 }
 
 .omnigrid-control-clear {
@@ -1020,6 +1153,7 @@
 
 .omnigrid-control-checkbox {
     flex: 0 0 auto;
+    accent-color: var(--omnigrid-accent);
     width: calc(var(--omnigrid-control-size, 16px) * var(--omnigrid-scale, 1));
     height: calc(var(--omnigrid-control-size, 16px) * var(--omnigrid-scale, 1));
     margin: 0;
