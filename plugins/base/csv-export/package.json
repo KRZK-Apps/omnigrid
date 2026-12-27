@@ -1,6 +1,6 @@
 {
     "name": "@omnigrid/csv-export-plugin",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Headless CSV export plugin for OmniGrid with extensible export actions and formats",
     "keywords": [
         "omnigrid",
