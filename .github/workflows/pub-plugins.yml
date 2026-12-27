@@ -10,6 +10,7 @@ on:
                 default: column-filter
                 options:
                     - column-filter
+                    - csv-export
                     - quick-filter
                     - selection
                     - resize
@@ -322,6 +323,50 @@ jobs:
 
             - name: Publish pagination plugin
               working-directory: plugins/base/pagination
+              env:
+                  NPM_TAG: ${{ inputs.tag }}
+              run: npm publish --access public --provenance --tag "$NPM_TAG"
+
+    publish-csv-export:
+        if: ${{ inputs.package == 'csv-export' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+
+            - name: Install core dependencies
+              working-directory: core
+              run: npm install --package-lock=false
+
+            - name: Build core package
+              working-directory: core
+              run: npm run build
+
+            - name: Install csv-export plugin dependencies
+              working-directory: plugins/base/csv-export
+              run: npm install
+
+            - name: Link local core package
+              working-directory: plugins/base/csv-export
+              run: npm install --no-save --package-lock=false ../../../core
+
+            - name: Test csv-export plugin
+              working-directory: plugins/base/csv-export
+              run: npm test
+
+            - name: Build csv-export plugin
+              working-directory: plugins/base/csv-export
+              run: npm run build
+
+            - name: Publish csv-export plugin
+              working-directory: plugins/base/csv-export
               env:
                   NPM_TAG: ${{ inputs.tag }}
               run: npm publish --access public --provenance --tag "$NPM_TAG"
