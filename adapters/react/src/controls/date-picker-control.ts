@@ -1,4 +1,11 @@
-import type { ChangeEvent, FocusEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type {
+    ChangeEvent,
+    FocusEvent,
+    KeyboardEvent,
+    MouseEvent as ReactMouseEvent,
+    PointerEvent as ReactPointerEvent,
+    ReactNode,
+} from "react";
 import { createElement, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -184,6 +191,10 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
         setIsOpen((prev) => !prev);
     };
 
+    const handleCalendarPointerDown = (event: ReactPointerEvent<HTMLButtonElement>): void => {
+        if (isCellEditor) event.preventDefault();
+    };
+
     const selectDate = (date: Date): void => {
         descriptor.onChange(formatDate(date));
         setIsOpen(false);
@@ -265,6 +276,16 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
 
     useEffect(() => {
         if (!isOpen || !anchorRect) return;
+        const wrapper: HTMLDivElement | null = wrapperRef.current;
+        const panel: HTMLDivElement | null = calendarRef.current;
+        if (!wrapper || !panel) return;
+        const computed: CSSStyleDeclaration = window.getComputedStyle(wrapper);
+        for (let index: number = 0; index < computed.length; index += 1) {
+            const property: string = computed.item(index);
+            if (property.startsWith("--omnigrid-")) {
+                panel.style.setProperty(property, computed.getPropertyValue(property));
+            }
+        }
         const view: { year: number; month: number } = viewRef.current;
         const focusDate: Date =
             selectedDate && selectedDate.getFullYear() === view.year && selectedDate.getMonth() === view.month
@@ -432,7 +453,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                               style: {
                                   width: daySize,
                                   height: daySize,
-                                  border: isToday
+                                  border: selected || isToday
                                       ? `1px solid var(--omnigrid-accent)`
                                       : "none",
                                   background: selected
@@ -525,6 +546,7 @@ export function DatePickerControl({ descriptor, resolveIcon, monthNames, dayName
                 type: "button",
                 className: "omnigrid-date-picker-button",
                 "aria-label": "Open calendar",
+                onPointerDown: handleCalendarPointerDown,
                 onClick: handleToggle,
                 disabled: descriptor.disabled,
                 tabIndex: isCellEditor ? -1 : undefined,

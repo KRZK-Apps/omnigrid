@@ -170,6 +170,57 @@ describe("OmniGrid", () => {
         }
     });
 
+    it("starts editing on a touch double-tap without a native dblclick event", async () => {
+        const target: HTMLDivElement = document.createElement("div");
+        const exposed: { grid: Grid<Row> | null } = { grid: null };
+        const component = mount(OmniGrid<Row>, {
+            target,
+            props: {
+                options: {
+                    columns: [{ id: "name", field: "name", editable: true }],
+                    data: [{ id: 1, name: "Ada" }],
+                    getRowId: (row: Row) => row.id,
+                },
+                onGridReady: (instance: Grid<Row>) => {
+                    exposed.grid = instance;
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const grid: Grid<Row> =
+                exposed.grid ??
+                (() => {
+                    throw new Error("Grid was not initialized");
+                })();
+            const tapCell: (cell: HTMLElement) => void = (cell: HTMLElement): void => {
+                const pointerDown: Event = new Event("pointerdown", { bubbles: true });
+                Object.defineProperties(pointerDown, {
+                    pointerType: { value: "touch" },
+                    clientX: { value: 20 },
+                    clientY: { value: 20 },
+                });
+                cell.dispatchEvent(pointerDown);
+                cell.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            };
+
+            let cell: HTMLElement | null = target.querySelector('[role="gridcell"][data-column-id="name"]');
+            if (!cell) throw new Error("Grid cell was not rendered");
+            tapCell(cell);
+            flushSync();
+            expect(grid.getState().editingCell).toBeNull();
+
+            cell = target.querySelector('[role="gridcell"][data-column-id="name"]');
+            if (!cell) throw new Error("Grid cell was not rendered after the first tap");
+            tapCell(cell);
+            flushSync();
+            expect(grid.getState().editingCell?.columnId).toBe("name");
+        } finally {
+            await unmount(component);
+        }
+    });
+
     it("uses the shared select control and commits its selected value on Enter", async () => {
         interface ChoiceRow {
             id: number;
@@ -316,6 +367,55 @@ describe("OmniGrid", () => {
         }
     });
 
+    it("opens the date calendar from its icon without committing the cell edit", async () => {
+        interface DateRow {
+            id: number;
+            date: string;
+        }
+
+        const target: HTMLDivElement = document.createElement("div");
+        const commits: unknown[] = [];
+        const exposed: { grid: Grid<DateRow> | null } = { grid: null };
+        const component = mount(OmniGrid<DateRow>, {
+            target,
+            props: {
+                options: {
+                    columns: [{ id: "date", field: "date", editable: true, editor: "date" }],
+                    data: [{ id: 1, date: "2026-01-15" }],
+                    getRowId: (row: DateRow) => row.id,
+                },
+                onGridReady: (instance: Grid<DateRow>) => {
+                    exposed.grid = instance;
+                    instance.on("cellEditCommit", ({ newValue }) => commits.push(newValue));
+                },
+            },
+        });
+
+        try {
+            flushSync();
+            const cell: HTMLElement | null = target.querySelector('[role="gridcell"]');
+            if (!cell) throw new Error("Cell was not rendered");
+            cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+            flushSync();
+
+            const editor: HTMLInputElement | null = target.querySelector(".omnigrid-cell-editor-control");
+            const calendarButton: HTMLButtonElement | null = target.querySelector(".omnigrid-date-picker-button");
+            if (!editor || !calendarButton) throw new Error("Date editor or calendar button was not rendered");
+            const pointerDown: Event = new Event("pointerdown", { bubbles: true, cancelable: true });
+            calendarButton.dispatchEvent(pointerDown);
+            calendarButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            flushSync();
+
+            expect(pointerDown.defaultPrevented).toBe(true);
+            expect(exposed.grid?.getState().editingCell?.columnId).toBe("date");
+            expect(document.querySelector(".omnigrid-date-picker-popup")).not.toBeNull();
+            expect(commits).toEqual([]);
+        } finally {
+            await unmount(component);
+            expect(document.querySelector(".omnigrid-date-picker-popup")).toBeNull();
+        }
+    });
+
     it("opens the date calendar with Space and keeps Clear as a draft until Enter", async () => {
         interface DateRow {
             id: number;
@@ -353,6 +453,7 @@ describe("OmniGrid", () => {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
             const selectedDay: HTMLButtonElement | null = document.querySelector('[data-date="2026-01-15"]');
             if (!selectedDay) throw new Error("Selected calendar day was not rendered");
+            expect(selectedDay.style.border).toBe("1px solid");
             selectedDay.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
             const nextDay: HTMLButtonElement | null = document.querySelector('[data-date="2026-01-16"]');

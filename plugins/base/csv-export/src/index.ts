@@ -4,6 +4,7 @@ import {
     type GridAction,
     type GridApi,
     type GridPlugin,
+    type SlotContent,
     type SlotMount,
     type SlotRenderContext,
     type UIButtonControl,
@@ -11,54 +12,58 @@ import {
 
 import { serializeCsv, validateCsvDelimiter } from "./csv.js";
 import type {
-    ExportButtonOptions,
-    ExportButtonRenderContext,
-    ExportData,
-    ExportFormat,
-    ExportPluginOptions,
-    ExportScope,
+    CsvExportButtonOptions,
+    CsvExportButtonRenderContext,
+    CsvExportData,
+    CsvExportPluginOptions,
+    CsvExportScope,
 } from "./types.js";
 
 export { serializeCsv } from "./csv.js";
 export type {
-    ExportButtonOptions,
-    ExportButtonRenderContext,
-    ExportData,
-    ExportFormat,
-    ExportPluginOptions,
-    ExportScope,
+    CsvExportButtonOptions,
+    CsvExportButtonRenderContext,
+    CsvExportData,
+    CsvExportPluginOptions,
+    CsvExportScope,
 } from "./types.js";
 
-interface RegisteredFormat<T> {
-    format: ExportFormat<T>;
-    unregisterActions: Array<() => void>;
-    unmountButtons: Array<() => void>;
-}
+const PLUGIN_NAME: string = "@omnigrid/csv-export-plugin";
+const CSV_MIME_TYPE: string = "text/csv;charset=utf-8";
 
-/** Adds CSV export functionality and optionally mounts configured export buttons. */
-export class ExportPlugin<T> implements GridPlugin<T> {
-    /** Stable plugin name used for registration and diagnostics. */
-    public readonly name: string = "@omnigrid/csv-export-plugin";
+/**
+ * Adds CSV serialization and downloads, with optional buttons for each row scope.
+ *
+ * @api
+ */
+export class CsvExportPlugin<T> implements GridPlugin<T> {
+    /** @api Unique, namespaced plugin identifier. */
+    public readonly name: string = PLUGIN_NAME;
 
-    private readonly options: Required<Omit<ExportPluginOptions<T>, "buttons">> & Pick<ExportPluginOptions<T>, "buttons">;
-    private readonly formats: Map<string, RegisteredFormat<T>> = new Map();
-    private api?: GridApi<T>;
-    private unregisterMethods?: () => void;
+    private readonly options: Required<Omit<CsvExportPluginOptions<T>, "buttons">> &
+        Pick<CsvExportPluginOptions<T>, "buttons">;
+    private api: GridApi<T> | null = null;
+    private unregisterMethods: (() => void) | null = null;
+    private readonly unregisterActions: Array<() => void> = [];
+    private readonly unmountButtons: Array<() => void> = [];
 
-    /** Creates the exporter; no UI is mounted unless button placements are configured. */
-    public constructor(options: ExportPluginOptions<T> = {}) {
+    /** Creates the CSV exporter; no UI is mounted unless button placements are configured. */
+    public constructor(options: CsvExportPluginOptions<T> = {}) {
+        const filename: string = options.filename ?? "grid";
+        const delimiter: string = options.delimiter ?? ",";
+        validateCsvDelimiter(delimiter);
+        if (filename.trim().length === 0) {
+            throw new Error("CSV export filename cannot be empty.");
+        }
+
         this.options = {
             buttons: options.buttons,
-            filename: options.filename ?? "grid",
-            delimiter: options.delimiter ?? ",",
+            filename,
+            delimiter,
             suppressQuotes: options.suppressQuotes ?? false,
             includeBom: options.includeBom ?? true,
             escapeFormulaInjection: options.escapeFormulaInjection ?? true,
         };
-        validateCsvDelimiter(this.options.delimiter);
-        if (this.options.filename.trim().length === 0) {
-            throw new Error("Export filename cannot be empty");
-        }
     }
 
     /**
@@ -70,38 +75,14 @@ export class ExportPlugin<T> implements GridPlugin<T> {
     public register(api: GridApi<T>): () => void {
         this.api = api;
         this.unregisterMethods = api.registerMethods({
-            getExportFormats: () => this.getExportFormats(),
-            registerExportFormat: (format: ExportFormat<T>) => this.registerFormat(format),
-            downloadExport: (formatId: string, scope?: ExportScope) => this.downloadExport(formatId, scope),
-            serializeCsv: (scope?: ExportScope) => this.serializeCsv(scope),
+            serializeCsv: (scope?: CsvExportScope) => this.serializeCsv(scope),
+            downloadCsv: (scope?: CsvExportScope) => this.downloadCsv(scope),
         });
-        this.registerFormat({
-            id: "csv",
-            label: "CSV",
-            extension: "csv",
-            mimeType: "text/csv;charset=utf-8",
-            serialize: (data: ExportData<T>) => serializeCsv(data, this.options),
-        });
+        for (const scope of ["all", "selected"] as CsvExportScope[]) {
+            this.registerScope(scope);
+        }
 
-        return (): void => {
-            for (const registered of Array.from(this.formats.values())) {
-                registered.unmountButtons.forEach((unmount: () => void) => unmount());
-                registered.unregisterActions.forEach((unregister: () => void) => unregister());
-            }
-            this.formats.clear();
-            this.unregisterMethods?.();
-            this.unregisterMethods = undefined;
-            this.api = undefined;
-        };
-    }
-
-    /**
-     * Returns export formats registered on this plugin.
-     * @returns Registered formats in insertion order.
-     * @api
-     */
-    public getExportFormats(): ExportFormat<T>[] {
-        return Array.from(this.formats.values(), (registered: RegisteredFormat<T>) => registered.format);
+        return (): void => this.teardown();
     }
 
     /**
@@ -110,40 +91,33 @@ export class ExportPlugin<T> implements GridPlugin<T> {
      * @returns CSV text including the configured BOM behavior.
      * @api
      */
-    public serializeCsv(scope: ExportScope = "all"): string {
-        const format: ExportFormat<T> | undefined = this.formats.get("csv")?.format;
-        if (!format) throw new Error("CSV export format is not registered");
-        const serialized: BlobPart = format.serialize(this.getExportData(scope));
-        if (typeof serialized !== "string") {
-            throw new Error("The CSV export format must serialize to text");
-        }
-        return serialized;
+    public serializeCsv(scope: CsvExportScope = "all"): string {
+        return serializeCsv(this.getExportData(scope), this.options);
     }
 
     /**
-     * Serializes and downloads a registered export format.
-     * @param formatId - Registered format ID.
+     * Serializes and downloads a CSV file.
      * @param scope - Row scope to export.
      * @api
      */
-    public downloadExport(formatId: string, scope: ExportScope = "all"): void {
+    public downloadCsv(scope: CsvExportScope = "all"): void {
         this.getApi();
-        const format: ExportFormat<T> | undefined = this.formats.get(formatId)?.format;
-        if (!format) throw new Error(`Unknown export format: ${formatId}`);
         if (
             typeof document === "undefined" ||
+            typeof window === "undefined" ||
             typeof Blob === "undefined" ||
             typeof URL.createObjectURL !== "function" ||
             !document.body
         ) {
-            throw new Error("Downloading grid exports requires a browser environment");
+            throw new Error("Downloading CSV exports requires a browser environment.");
         }
-        const content: BlobPart = format.serialize(this.getExportData(scope));
-        const blob: Blob = new Blob([content], { type: format.mimeType });
+
+        const content: string = this.serializeCsv(scope);
+        const blob: Blob = new Blob([content], { type: CSV_MIME_TYPE });
         const url: string = URL.createObjectURL(blob);
         const anchor: HTMLAnchorElement = document.createElement("a");
         anchor.href = url;
-        anchor.download = this.getFilename(format, scope);
+        anchor.download = this.getFilename(scope);
         anchor.style.display = "none";
         document.body.appendChild(anchor);
         try {
@@ -164,78 +138,59 @@ export class ExportPlugin<T> implements GridPlugin<T> {
         this.options.delimiter = delimiter;
     }
 
-    private registerFormat(format: ExportFormat<T>): () => void {
+    private registerScope(scope: CsvExportScope): void {
         const api: GridApi<T> = this.getApi();
-        if (!format.id.trim() || !format.label.trim() || !/^[a-z0-9]+$/i.test(format.extension)) {
-            throw new Error("Export format requires an ID, label, and alphanumeric file extension");
-        }
-        if (this.formats.has(format.id)) {
-            throw new Error(`Export format is already registered: ${format.id}`);
-        }
-        const actions: GridAction<T>[] = [
-            this.createAction(format, "all"),
-            this.createAction(format, "selected"),
-        ];
-        const registered: RegisteredFormat<T> = {
-            format,
-            unregisterActions: actions.map((action: GridAction<T>) => api.actions.register(action)),
-            unmountButtons: [],
-        };
-        this.formats.set(format.id, registered);
-        registered.unmountButtons = this.mountButtons(format);
+        const action: GridAction<T> = this.createAction(scope);
+        this.unregisterActions.push(api.actions.register(action));
 
-        return (): void => {
-            if (this.formats.get(format.id) !== registered) return;
-            registered.unmountButtons.forEach((unmount: () => void) => unmount());
-            registered.unregisterActions.forEach((unregister: () => void) => unregister());
-            this.formats.delete(format.id);
-        };
+        const buttonOptions: CsvExportButtonOptions<T> | undefined = this.options.buttons?.[scope];
+        if (!buttonOptions) return;
+        const mount: SlotMount<T> = api.slots.mount(
+            buttonOptions.slot,
+            (context: SlotRenderContext<T>) => this.renderButton(scope, buttonOptions, context),
+            {
+                id: action.id,
+                priority: buttonOptions.priority ?? 0,
+                position: buttonOptions.position ?? "end",
+            },
+        );
+        this.unmountButtons.push(() => mount.unmount());
     }
 
-    private mountButtons(format: ExportFormat<T>): Array<() => void> {
-        const api: GridApi<T> = this.getApi();
-        const unmounts: Array<() => void> = [];
-
-        for (const scope of ["all", "selected"] as ExportScope[]) {
-            const buttonOptions: ExportButtonOptions<T> | undefined = this.options.buttons?.[scope];
-            if (!buttonOptions) continue;
-
-            const mount: SlotMount<T> = api.slots.mount(
-                buttonOptions.slot,
-                (context: SlotRenderContext<T>) => this.renderButton(format, scope, buttonOptions, context),
-                {
-                    id: `omnigrid-export-${format.id}-${scope}`,
-                    priority: buttonOptions.priority ?? 0,
-                    position: buttonOptions.position ?? "end",
-                },
-            );
-            unmounts.push(() => mount.unmount());
-        }
-
-        return unmounts;
+    private createAction(scope: CsvExportScope): GridAction<T> {
+        const label: string = this.getActionLabel(scope);
+        return {
+            id: `omnigrid-export-csv-${scope}`,
+            label,
+            icon: "export",
+            surfaces: ["toolbar", "contextMenu"],
+            group: "export",
+            isEnabled:
+                scope === "selected"
+                    ? () => (this.getApi().getRowSelection()?.getSelectedRowIds().length ?? 0) > 0
+                    : undefined,
+            run: () => this.downloadCsv(scope),
+        };
     }
 
     private renderButton(
-        format: ExportFormat<T>,
-        scope: ExportScope,
-        options: ExportButtonOptions<T>,
+        scope: CsvExportScope,
+        options: CsvExportButtonOptions<T>,
         context: SlotRenderContext<T>,
-    ): unknown {
-        const label: string = this.getActionLabel(format, scope);
+    ): SlotContent {
+        const label: string = this.getActionLabel(scope);
         const disabled: boolean = scope === "selected" && (context.api.getRowSelection()?.getSelectedRowIds().length ?? 0) === 0;
-        const onExport: () => void = () => this.downloadExport(format.id, scope);
-        const renderContext: ExportButtonRenderContext<T> = {
+        const onExport: () => void = () => this.downloadCsv(scope);
+        const renderContext: CsvExportButtonRenderContext<T> = {
             api: context.api,
-            format,
             scope,
             disabled,
             onExport,
         };
-
         if (options.renderButton) return options.renderButton(renderContext);
 
         const button: UIButtonControl = {
-            id: `omnigrid-export-${format.id}-${scope}`,
+            id: `omnigrid-export-csv-${scope}`,
             type: "button",
             text: options.text,
             tooltip: options.tooltip ?? (options.text ? undefined : label),
@@ -250,22 +205,7 @@ export class ExportPlugin<T> implements GridPlugin<T> {
         return button;
     }
 
-    private createAction(format: ExportFormat<T>, scope: ExportScope): GridAction<T> {
-        return {
-            id: `omnigrid-export-${format.id}-${scope}`,
-            label: this.getActionLabel(format, scope),
-            icon: "export",
-            surfaces: ["toolbar", "contextMenu"],
-            group: "export",
-            isEnabled:
-                scope === "selected"
-                    ? () => (this.getApi().getRowSelection()?.getSelectedRowIds().length ?? 0) > 0
-                    : undefined,
-            run: () => this.downloadExport(format.id, scope),
-        };
-    }
-
-    private getExportData(scope: ExportScope): ExportData<T> {
+    private getExportData(scope: CsvExportScope): CsvExportData<T> {
         const api: GridApi<T> = this.getApi();
         const selectedRowIds: Set<string | number> = scope === "selected" ? this.getSelectedRowIds(api) : new Set();
         const rows: T[] =
@@ -276,25 +216,35 @@ export class ExportPlugin<T> implements GridPlugin<T> {
             (column: ColumnLeafDef<T>) =>
                 column.hidden !== true && (column.field !== undefined || column.valueGetter !== undefined),
         );
-        return { scope, rows, columns };
+        return { rows, columns };
     }
 
     private getSelectedRowIds(api: GridApi<T>): Set<string | number> {
         return new Set(api.getRowSelection()?.getSelectedRowIds() ?? []);
     }
 
-    private getActionLabel(format: ExportFormat<T>, scope: ExportScope): string {
-        return scope === "selected" ? `Export selected rows to ${format.label}` : `Export all rows to ${format.label}`;
+    private getActionLabel(scope: CsvExportScope): string {
+        return scope === "selected" ? "Export selected rows to CSV" : "Export all rows to CSV";
     }
 
-    private getFilename(format: ExportFormat<T>, scope: ExportScope): string {
+    private getFilename(scope: CsvExportScope): string {
         const baseName: string = this.options.filename.replace(/\.[^.]+$/, "");
         const suffix: string = scope === "selected" ? "-selected" : "";
-        return `${baseName}${suffix}.${format.extension}`;
+        return `${baseName}${suffix}.csv`;
+    }
+
+    private teardown(): void {
+        this.unmountButtons.forEach((unmount: () => void) => unmount());
+        this.unmountButtons.length = 0;
+        this.unregisterActions.forEach((unregister: () => void) => unregister());
+        this.unregisterActions.length = 0;
+        this.unregisterMethods?.();
+        this.unregisterMethods = null;
+        this.api = null;
     }
 
     private getApi(): GridApi<T> {
-        if (!this.api || this.api.isDestroyed()) throw new Error("ExportPlugin is not registered on an active grid");
+        if (!this.api || this.api.isDestroyed()) throw new Error("CsvExportPlugin is not registered on an active grid.");
         return this.api;
     }
 }

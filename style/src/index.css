@@ -955,6 +955,11 @@
     margin-top: calc(6px * var(--omnigrid-scale, 1));
 }
 
+.omnigrid-date-picker-day:focus-visible {
+    outline: 2px solid var(--omnigrid-accent);
+    outline-offset: -2px;
+}
+
 .omnigrid-date-picker-action {
     background: transparent;
     border: 0;
