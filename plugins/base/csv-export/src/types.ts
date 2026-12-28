@@ -7,49 +7,31 @@ import type {
     UIButtonControl,
 } from "@omnigrid/core";
 
-/** Scope of rows included in an export. */
-export type ExportScope = "all" | "selected";
+/** Scope of rows included in a CSV export. */
+export type CsvExportScope = "all" | "selected";
 
-/** Resolved grid data passed to an export format serializer. */
-export interface ExportData<T> {
-    /** Requested row scope. */
-    scope: ExportScope;
+/** Grid rows and visible columns passed to the CSV serializer. */
+export interface CsvExportData<T> {
     /** Rows after filtering and sorting, before pagination, or all selected rows in source order. */
     rows: T[];
     /** Visible leaf columns with a field or value getter. */
     columns: ColumnLeafDef<T>[];
 }
 
-/** Metadata and serializer for a grid export format. */
-export interface ExportFormat<T> {
-    /** Stable format ID, such as `csv` or `xlsx`. */
-    id: string;
-    /** User-facing format name. */
-    label: string;
-    /** File extension without a leading period. */
-    extension: string;
-    /** MIME type used for the downloaded file. */
-    mimeType: string;
-    /** Serializes the supplied grid data to a browser-downloadable payload. */
-    serialize: (data: ExportData<T>) => BlobPart;
-}
-
-/** Context provided to a custom renderer for an export button. */
-export interface ExportButtonRenderContext<T> {
-    /** Grid that owns the export plugin. */
+/** Context provided to a custom renderer for a CSV export button. */
+export interface CsvExportButtonRenderContext<T> {
+    /** Grid that owns the CSV exporter. */
     api: GridApi<T>;
-    /** Format represented by the button. */
-    format: ExportFormat<T>;
     /** Row scope represented by the button. */
-    scope: ExportScope;
+    scope: CsvExportScope;
     /** Whether the action is currently unavailable. */
     disabled: boolean;
-    /** Starts the configured export. */
+    /** Starts the configured CSV export. */
     onExport: () => void;
 }
 
-/** Slot placement and appearance for one export scope. */
-export interface ExportButtonOptions<T> {
+/** Slot placement and appearance for one CSV export scope. */
+export interface CsvExportButtonOptions<T> {
     /** Grid slot that receives the button. */
     slot: SlotName;
     /** Alignment of the button within the slot. @default "end" */
@@ -60,7 +42,7 @@ export interface ExportButtonOptions<T> {
     text?: string;
     /** Hover tooltip; defaults to the action label when the button has no visible text. */
     tooltip?: string;
-    /** Accessible name; defaults to a label derived from scope and format. */
+    /** Accessible name; defaults to a label derived from scope. */
     ariaLabel?: string;
     /** Icon name resolved by the grid icon registry. Set to `null` to hide the icon. @default "export" */
     icon?: string | null;
@@ -71,13 +53,13 @@ export interface ExportButtonOptions<T> {
     /** Button width; defaults to `auto` rather than filling the slot. @default "auto" */
     width?: string;
     /** Returns framework-native slot content instead of the built-in icon button. */
-    renderButton?: (context: ExportButtonRenderContext<T>) => SlotContent;
+    renderButton?: (context: CsvExportButtonRenderContext<T>) => SlotContent;
 }
 
-/** Configuration for the base CSV exporter and its optional slot buttons. */
-export interface ExportPluginOptions<T = unknown> {
+/** Configuration options for the CSV exporter and its optional slot buttons. */
+export interface CsvExportPluginOptions<T = unknown> {
     /** Optional buttons to mount for each row scope. No UI is mounted when omitted. */
-    buttons?: Partial<Record<ExportScope, ExportButtonOptions<T>>>;
+    buttons?: Partial<Record<CsvExportScope, CsvExportButtonOptions<T>>>;
     /** Base filename without requiring a particular extension. @default "grid" */
     filename?: string;
     /** CSV field delimiter; must be one character and cannot be a quote or line break. @default "," */
@@ -92,13 +74,9 @@ export interface ExportPluginOptions<T = unknown> {
 
 declare module "@omnigrid/core" {
     interface PluginApiExtensions<T> {
-        /** Returns export formats registered on the active ExportPlugin. */
-        getExportFormats?: () => ExportFormat<T>[];
-        /** Registers an additional export format, such as a licensed spreadsheet format. */
-        registerExportFormat?: (format: ExportFormat<T>) => () => void;
-        /** Downloads an export using a registered format and row scope. */
-        downloadExport?: (formatId: string, scope?: ExportScope) => void;
         /** Serializes CSV text without initiating a browser download. */
-        serializeCsv?: (scope?: ExportScope) => string;
+        serializeCsv?: (scope?: CsvExportScope) => string;
+        /** Creates and downloads a CSV file. */
+        downloadCsv?: (scope?: CsvExportScope) => void;
     }
 }

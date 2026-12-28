@@ -145,6 +145,16 @@
         right: RowSpanLayout | null;
     }
 
+    interface TouchTap {
+        timestamp: number;
+        clientX: number;
+        clientY: number;
+    }
+
+    interface PendingTouchTap extends TouchTap {
+        isDoubleTap: boolean;
+    }
+
     interface RowSpanCache<T> {
         revision: number;
         columns: ColumnLeafDef<T>[] | null;
@@ -186,6 +196,8 @@
         return cellFlash === true ? 1000 : typeof cellFlash === "number" && cellFlash > 0 ? cellFlash : false;
     });
     let fillHeight: number | null = $state(null);
+    const touchDoubleTapDelayMs: number = 500;
+    const touchDoubleTapDistancePx: number = 28;
 
     // The effect below applies changed prop references to this initial core instance.
     // svelte-ignore state_referenced_locally
@@ -1841,8 +1853,9 @@
                                 flashKey: null,
                                 flashTimestamp: undefined,
                             };
-                            cell.addEventListener("dblclick", (event: MouseEvent) => {
-                                event.stopPropagation();
+                            let lastTouchTap: TouchTap | null = null;
+                            let pendingTouchTap: PendingTouchTap | null = null;
+                            const startCellEdit: () => void = (): void => {
                                 const currentRow: PooledRow<unknown> | undefined = boundRows.get(host);
                                 const columnId: string | undefined = cell.dataset.columnId;
                                 const currentColumn: ColumnLeafDef<T> | undefined = flattenColumns(grid.getState().columns).find(
@@ -1851,6 +1864,44 @@
                                 if (currentRow && currentColumn && !isGroupRow(currentRow.data)) {
                                     grid.startEdit(currentRow.rowId, currentColumn.id, currentRow.index);
                                 }
+                            };
+                            cell.addEventListener("pointerdown", (event: PointerEvent) => {
+                                if (event.pointerType !== "touch") {
+                                    lastTouchTap = null;
+                                    pendingTouchTap = null;
+                                    return;
+                                }
+                                const tap: TouchTap = { timestamp: event.timeStamp, clientX: event.clientX, clientY: event.clientY };
+                                const elapsed: number = lastTouchTap ? tap.timestamp - lastTouchTap.timestamp : Number.POSITIVE_INFINITY;
+                                const distance: number = lastTouchTap
+                                    ? Math.hypot(tap.clientX - lastTouchTap.clientX, tap.clientY - lastTouchTap.clientY)
+                                    : Number.POSITIVE_INFINITY;
+                                pendingTouchTap = {
+                                    ...tap,
+                                    isDoubleTap:
+                                        elapsed >= 0 && elapsed <= touchDoubleTapDelayMs && distance <= touchDoubleTapDistancePx,
+                                };
+                            });
+                            cell.addEventListener("pointermove", (event: PointerEvent) => {
+                                if (
+                                    pendingTouchTap &&
+                                    event.pointerType === "touch" &&
+                                    Math.hypot(
+                                        event.clientX - pendingTouchTap.clientX,
+                                        event.clientY - pendingTouchTap.clientY,
+                                    ) > touchDoubleTapDistancePx
+                                ) {
+                                    pendingTouchTap = null;
+                                    lastTouchTap = null;
+                                }
+                            });
+                            cell.addEventListener("pointercancel", () => {
+                                pendingTouchTap = null;
+                                lastTouchTap = null;
+                            });
+                            cell.addEventListener("dblclick", (event: MouseEvent) => {
+                                event.stopPropagation();
+                                startCellEdit();
                             });
                             cell.addEventListener("click", (event: MouseEvent) => {
                                 const currentRow: PooledRow<unknown> | undefined = boundRows.get(host);
@@ -1868,6 +1919,14 @@
                                     event.target !== cell &&
                                     event.target.closest("a, button, input, select, textarea, [contenteditable='true']") !== null;
                                 if (!interactiveTarget) cell.focus({ preventScroll: true });
+                                const touchTap: PendingTouchTap | null = pendingTouchTap;
+                                pendingTouchTap = null;
+                                if (touchTap?.isDoubleTap) {
+                                    lastTouchTap = null;
+                                    startCellEdit();
+                                } else {
+                                    lastTouchTap = touchTap;
+                                }
                             });
                             cell.addEventListener("keydown", (event: KeyboardEvent) => {
                                 const currentRow: PooledRow<unknown> | undefined = boundRows.get(host);
@@ -2556,6 +2615,7 @@
                 rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
                 boundRows.delete(host);
                 for (const cell of pooledCellsByRow.get(host) ?? []) {
+                    disposeCellEditor(cell);
                     cell.snippet?.dispose();
                     cell.snippet = null;
                     cell.groupSnippet?.dispose();

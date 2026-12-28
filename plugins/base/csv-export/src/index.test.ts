@@ -2,8 +2,8 @@ import { Grid } from "@omnigrid/core";
 import type { ColumnDef, GridActionContext, GridApi } from "@omnigrid/core";
 import { describe, expect, it } from "vitest";
 
-import { ExportPlugin, serializeCsv } from "./index.js";
-import type { ExportData } from "./types.js";
+import { CsvExportPlugin, serializeCsv } from "./index.js";
+import type { CsvExportData } from "./types.js";
 
 interface Row {
     id: string;
@@ -20,8 +20,7 @@ const ROWS: Row[] = [
 
 describe("serializeCsv", () => {
     it("quotes delimiters, quotes, and line breaks and protects formula-like text", () => {
-        const data: ExportData<Row> = {
-            scope: "all",
+        const data: CsvExportData<Row> = {
             columns: [
                 { id: "name", field: "name", header: "Name" },
                 { id: "note", field: "note", header: "Note" },
@@ -40,8 +39,7 @@ describe("serializeCsv", () => {
     });
 
     it("uses value getters and formatters and serializes object values as JSON", () => {
-        const data: ExportData<{ first: string; last: string; score: number; metadata: { active: boolean } }> = {
-            scope: "all",
+        const data: CsvExportData<{ first: string; last: string; score: number; metadata: { active: boolean } }> = {
             columns: [
                 { id: "fullName", header: "Full name", valueGetter: (row) => `${row.first} ${row.last}` },
                 { id: "score", field: "score", valueFormatter: (value) => `${String(value)} pts` },
@@ -56,8 +54,7 @@ describe("serializeCsv", () => {
     });
 
     it("protects formula-like headers and values while preserving formatted negative numbers", () => {
-        const data: ExportData<{ dangerous: string; tab: string; wide: string; amount: number }> = {
-            scope: "all",
+        const data: CsvExportData<{ dangerous: string; tab: string; wide: string; amount: number }> = {
             columns: [
                 { id: "dangerous", field: "dangerous", header: "=Name" },
                 { id: "tab", field: "tab", header: "Tab" },
@@ -77,8 +74,7 @@ describe("serializeCsv", () => {
     });
 
     it("supports configurable field delimiters and rejects invalid delimiters", () => {
-        const data: ExportData<Row> = {
-            scope: "all",
+        const data: CsvExportData<Row> = {
             columns: [
                 { id: "name", field: "name", header: "Name" },
                 { id: "amount", field: "amount", header: "Amount" },
@@ -91,13 +87,36 @@ describe("serializeCsv", () => {
     });
 });
 
-describe("ExportPlugin", () => {
+describe("CsvExportPlugin", () => {
+    it("exports grouped definitions as a flat list of leaf columns", () => {
+        const columns: ColumnDef<Row>[] = [
+            {
+                id: "identity",
+                header: "Identity",
+                children: [
+                    { id: "name", field: "name", header: "Name" },
+                    { id: "id", field: "id", header: "ID" },
+                ],
+            },
+            {
+                id: "details",
+                header: "Details",
+                children: [{ id: "amount", field: "amount", header: "Amount" }],
+            },
+        ];
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({ includeBom: false });
+        const grid: Grid<Row> = new Grid<Row>({ columns, data: ROWS.slice(0, 1), plugins: [exporter] });
+
+        expect(exporter.serializeCsv()).toBe("Name,ID,Amount\r\nAda,a,10");
+        grid.destroy();
+    });
+
     it("exports all sorted rows before pagination and does not mount buttons by default", () => {
         const columns: ColumnDef<Row>[] = [
             { id: "name", field: "name", header: "Name" },
             { id: "amount", field: "amount", header: "Amount" },
         ];
-        const exporter: ExportPlugin<Row> = new ExportPlugin<Row>({ includeBom: false });
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({ includeBom: false });
         const grid: Grid<Row> = new Grid<Row>({
             columns,
             data: ROWS,
@@ -132,7 +151,7 @@ describe("ExportPlugin", () => {
     });
 
     it("exports selected rows across filters and pagination and exposes methods only while registered", () => {
-        const exporter: ExportPlugin<Row> = new ExportPlugin<Row>({ includeBom: false });
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({ includeBom: false });
         const grid: Grid<Row> = new Grid<Row>({
             columns: [{ id: "name", field: "name", header: "Name" }],
             data: ROWS,
@@ -144,7 +163,9 @@ describe("ExportPlugin", () => {
 
         expect((grid as GridApi<Row>).serializeCsv?.("all")).toBe("Name\r\nCal");
         expect((grid as GridApi<Row>).serializeCsv?.("selected")).toBe("Name\r\nBea");
-        expect((grid as GridApi<Row>).getExportFormats?.().map((format) => format.id)).toEqual(["csv"]);
+        expect((grid as GridApi<Row>).downloadCsv).toBeTypeOf("function");
+        expect(grid).not.toHaveProperty("registerExportFormat");
+        expect(grid).not.toHaveProperty("downloadExport");
         expect(
             grid.actions
                 .getActions("toolbar")
@@ -154,10 +175,11 @@ describe("ExportPlugin", () => {
 
         grid.destroy();
         expect((grid as GridApi<Row>).serializeCsv).toBeUndefined();
+        expect((grid as GridApi<Row>).downloadCsv).toBeUndefined();
     });
 
     it("exports the filtered rows before pagination for the all scope", () => {
-        const exporter: ExportPlugin<Row> = new ExportPlugin<Row>({ includeBom: false });
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({ includeBom: false });
         const grid: Grid<Row> = new Grid<Row>({
             columns: [{ id: "name", field: "name", header: "Name" }],
             data: ROWS,
@@ -171,7 +193,7 @@ describe("ExportPlugin", () => {
     });
 
     it("mounts only configured scope buttons in their requested slots", () => {
-        const exporter: ExportPlugin<Row> = new ExportPlugin<Row>({
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({
             includeBom: false,
             buttons: {
                 all: { slot: "top", position: "end" },
@@ -219,7 +241,7 @@ describe("ExportPlugin", () => {
     });
 
     it("allows custom slot button renderers and updates the CSV delimiter", () => {
-        const exporter: ExportPlugin<Row> = new ExportPlugin<Row>({
+        const exporter: CsvExportPlugin<Row> = new CsvExportPlugin<Row>({
             includeBom: false,
             buttons: {
                 all: {

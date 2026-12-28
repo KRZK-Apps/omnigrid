@@ -57,6 +57,7 @@ class FakeElement {
     public readonly classList = new FakeClassList();
     public readonly dataset: Record<string, string> = {};
     public readonly children: FakeElement[] = [];
+    private readonly listeners: Map<string, Array<(event: unknown) => void>> = new Map();
     public readonly animationCalls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions | undefined; animation: Animation }> = [];
     public animationCancelCalls = 0;
     public offsetHeightReads = 0;
@@ -88,8 +89,15 @@ class FakeElement {
         // No-op: attributes are not asserted.
     }
 
-    public addEventListener(_type: string, _handler: (event: unknown) => void): void {
-        // No-op: interaction is not under test.
+    public addEventListener(type: string, handler: (event: unknown) => void): void {
+        const handlers: Array<(event: unknown) => void> = this.listeners.get(type) ?? [];
+        handlers.push(handler);
+        this.listeners.set(type, handlers);
+    }
+
+    public dispatch(type: string, event: Record<string, unknown>): void {
+        const dispatchedEvent: Record<string, unknown> = { ...event, target: event.target ?? this };
+        for (const handler of this.listeners.get(type) ?? []) handler(dispatchedEvent);
     }
 
     public appendChild(child: FakeElement): void {
@@ -104,6 +112,14 @@ class FakeElement {
 
     public matches(_selector: string): boolean {
         return false;
+    }
+
+    public closest(_selector: string): FakeElement | null {
+        return null;
+    }
+
+    public focus(): void {
+        // No-op: the fake DOM has no active element.
     }
 
     public animate(keyframes: Keyframe[], options?: KeyframeAnimationOptions): Animation {
@@ -153,6 +169,7 @@ interface Harness {
     createRootCalls: FakeElement[];
     renderCalls: unknown[][];
     placeholders: Array<PooledCellRenderInfo<Row> | null>;
+    doubleClickCalls: number[];
 }
 
 interface MakeOptions {
@@ -177,6 +194,7 @@ function makeHarness(options: MakeOptions = {}): Harness {
     const createRootCalls: FakeElement[] = [];
     const renderCalls: unknown[][] = [];
     const placeholders: Array<PooledCellRenderInfo<Row> | null> = [];
+    const doubleClickCalls: number[] = [];
 
     const bridge: ContentBridge<Row> = { registry: {}, context: () => ({}) as never };
     const callbacks: PooledRowCallbacks<Row> = {
@@ -199,7 +217,9 @@ function makeHarness(options: MakeOptions = {}): Harness {
         onRowClick: () => {},
         onRowHover: () => {},
         onCellClick: () => {},
-        onCellDoubleClick: () => {},
+        onCellDoubleClick: () => {
+            doubleClickCalls.push(1);
+        },
         createRoot: (container) => {
             createRootCalls.push(container as unknown as FakeElement);
             return {
@@ -220,7 +240,7 @@ function makeHarness(options: MakeOptions = {}): Harness {
 
     const host = new FakeElement();
     const pane = new PooledRowPane<Row>(host as unknown as HTMLDivElement, callbacks, bridge);
-    return { pane, host, createRootCalls, renderCalls, placeholders };
+    return { pane, host, createRootCalls, renderCalls, placeholders, doubleClickCalls };
 }
 
 function row(index: number, data: Row): PooledRow<Row> {
@@ -250,6 +270,34 @@ describe("PooledRowPane — row position animation", () => {
         pane.setOffsetY(240);
         expect(host.animationCancelCalls).toBe(1);
         expect(host.style.transform).toBe("translate3d(0, 240px, 0)");
+    });
+
+    describe("PooledRowPane — touch editing", () => {
+        it("starts editing on the second touch tap without requiring a native dblclick", () => {
+            const globals: Record<string, unknown> = globalThis as Record<string, unknown>;
+            const previousElement: unknown = globals.Element;
+            globals.Element = FakeElement;
+
+            try {
+                const { pane, host, doubleClickCalls } = makeHarness();
+                pane.bind(row(0, { name: "Ada", age: 37 }), [col(0, 0)]);
+                const cell: FakeElement = firstCell(host);
+                const tap: (timestamp: number) => void = (timestamp: number): void => {
+                    cell.dispatch("pointerdown", { pointerType: "touch", timeStamp: timestamp, clientX: 20, clientY: 20 });
+                    cell.dispatch("click", { ctrlKey: false, metaKey: false, shiftKey: false, stopPropagation: () => {} });
+                };
+
+                tap(100);
+                expect(doubleClickCalls).toHaveLength(0);
+                tap(250);
+                expect(doubleClickCalls).toHaveLength(1);
+                cell.dispatch("dblclick", { stopPropagation: () => {} });
+                expect(doubleClickCalls).toHaveLength(2);
+            } finally {
+                if (previousElement === undefined) delete globals.Element;
+                else globals.Element = previousElement;
+            }
+        });
     });
 });
 

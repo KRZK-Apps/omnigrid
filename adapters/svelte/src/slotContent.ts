@@ -415,7 +415,7 @@ function createDatePickerControl<T>(
             dayButton.textContent = String(day);
             dayButton.style.width = daySize;
             dayButton.style.height = daySize;
-            dayButton.style.border = isToday ? "1px solid var(--omnigrid-accent)" : "none";
+            dayButton.style.border = selected || isToday ? "1px solid var(--omnigrid-accent)" : "none";
             dayButton.style.background = selected
                 ? "var(--omnigrid-cell-selected-background)"
                 : isToday
@@ -568,6 +568,9 @@ function createDatePickerControl<T>(
     } else {
         calendarButton.textContent = "📅";
     }
+    calendarButton.addEventListener("pointerdown", (event: PointerEvent) => {
+        if (isCellEditor) event.preventDefault();
+    });
     calendarButton.addEventListener("click", (event: MouseEvent) => {
         event.stopPropagation();
         openCalendar();

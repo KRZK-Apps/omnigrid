@@ -35,7 +35,7 @@ Sibling repos in the workspace (NOT part of this repo): `omnigrid-demo/` (Next.j
 - **Slot Architecture** — plugins mount headless widgets into named zones `top | bottom | left | right` via `api.slots.mount(slot, content, options)`. Content is framework-agnostic (text, declarative `SlotNodeContent` nodes, HTML, or native adapter components); order via `priority`, alignment via `position`.
 - **React bindings (`@omnigrid/react`)** — a thin adapter: `<OmniGrid columns={...} data={...} plugins={[...]}/>` and a `useGrid()` hook. Renders pooled rows, `transform`-based positioning, `createRoot` cell portals, and CSS-variable column widths.
 - **Svelte bindings (`@omnigrid/svelte`)** — a Svelte 5 adapter that renders the grid with Svelte components and snippets.
-- **License verification (Pro)** — Pro plugins require a valid commercial license key passed to the constructor. License validation lives entirely inside the private Pro repo; an invalid or missing key makes the plugin refuse to register, and the grid stays functional.
+- **License verification (Pro)** — Pro plugins verify a valid commercial license key offline. Set a project-wide default with `setGlobalLicenseKey` from `@omnigrid/pro-license` (or any installed Pro plugin package), or pass `GridOptions.licenseKey` per grid to override it. An invalid or missing key puts Pro plugins in demo mode with a watermark; the grid stays functional.
 
 ## Quick start — Core (headless)
 

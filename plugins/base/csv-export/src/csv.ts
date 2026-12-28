@@ -1,12 +1,12 @@
 import { getCellValue } from "@omnigrid/core";
 
-import type { ExportData, ExportPluginOptions } from "./types.js";
+import type { CsvExportData, CsvExportPluginOptions } from "./types.js";
 
 /** Serializes resolved grid values as RFC 4180-style comma-separated text. */
 export function serializeCsv<T>(
-    data: ExportData<T>,
+    data: CsvExportData<T>,
     options: Pick<
-        ExportPluginOptions<T>,
+        CsvExportPluginOptions<T>,
         "delimiter" | "suppressQuotes" | "includeBom" | "escapeFormulaInjection"
     > = {},
 ): string {

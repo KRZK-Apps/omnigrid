@@ -151,13 +151,15 @@ Pro = commercial plugins in the private `omnigrid-pro/` repo (a sibling of this 
 `@omnigrid/plugin-pro` (license `SEE LICENSE IN LICENSE.PRO.md`). `plugins/pro/` in THIS repo is a
 stub and must stay empty of logic.
 
-Pro plugins require a valid commercial license key passed to the constructor. License validation
-lives entirely inside the private Pro repo and its implementation details are not documented here.
+Pro plugins require a valid commercial license key. The key can be set project-wide with
+`setGlobalLicenseKey` from `@omnigrid/pro-license` (re-exported by Pro plugin packages), or per grid
+with `GridOptions.licenseKey`, which takes precedence. License validation lives entirely inside the
+private Pro repo; invalid or missing keys keep the grid functional in demo mode with a watermark.
 
-- Constructor contract: `new SomeProPlugin({ licenseKey: string, ...options })`. On validation
-  failure the premium feature must never register/enable, and the base grid keeps functioning.
-- Never add license logic to `@omnigrid/core`, `@omnigrid/react`, or base plugins — core stays MIT
-  and license-agnostic. All license-related helpers belong inside the private Pro repo only.
+- Pro plugins verify the effective key when they register.
+- Never add license verification or global key state to `@omnigrid/core`, `@omnigrid/react`, or base
+  plugins — core stays MIT and license-agnostic. License-related helpers belong inside the private
+  Pro repo only.
 
 ## 10. Testing & quality gates
 

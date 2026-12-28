@@ -6,6 +6,18 @@ import type { PooledCellRenderInfo, PooledColumn, PooledRowCallbacks, PooledRowM
 
 const OFFSCREEN_X = -200000;
 const OFFSCREEN_Y = -200000;
+const TOUCH_DOUBLE_TAP_DELAY_MS = 500;
+const TOUCH_DOUBLE_TAP_DISTANCE_PX = 28;
+
+interface TouchTap {
+    timestamp: number;
+    clientX: number;
+    clientY: number;
+}
+
+interface PendingTouchTap extends TouchTap {
+    isDoubleTap: boolean;
+}
 
 const ALIGN_TO_JUSTIFY: Record<CellAlign, string> = {
     left: "flex-start",
@@ -392,18 +404,68 @@ export class PooledRowPane<T> {
             flashTimestamp: undefined,
         };
 
+        let lastTouchTap: TouchTap | null = null;
+        let pendingTouchTap: PendingTouchTap | null = null;
+
+        element.addEventListener("pointerdown", (event: PointerEvent) => {
+            if (event.pointerType !== "touch") {
+                lastTouchTap = null;
+                pendingTouchTap = null;
+                return;
+            }
+
+            const tap: TouchTap = { timestamp: event.timeStamp, clientX: event.clientX, clientY: event.clientY };
+            const elapsed: number = lastTouchTap ? tap.timestamp - lastTouchTap.timestamp : Number.POSITIVE_INFINITY;
+            const distance: number = lastTouchTap ? Math.hypot(tap.clientX - lastTouchTap.clientX, tap.clientY - lastTouchTap.clientY) : Number.POSITIVE_INFINITY;
+            pendingTouchTap = {
+                ...tap,
+                isDoubleTap: elapsed >= 0 && elapsed <= TOUCH_DOUBLE_TAP_DELAY_MS && distance <= TOUCH_DOUBLE_TAP_DISTANCE_PX,
+            };
+        });
+        element.addEventListener("pointermove", (event: PointerEvent) => {
+            if (
+                pendingTouchTap &&
+                event.pointerType === "touch" &&
+                Math.hypot(event.clientX - pendingTouchTap.clientX, event.clientY - pendingTouchTap.clientY) > TOUCH_DOUBLE_TAP_DISTANCE_PX
+            ) {
+                pendingTouchTap = null;
+                lastTouchTap = null;
+            }
+        });
+        element.addEventListener("pointercancel", () => {
+            pendingTouchTap = null;
+            lastTouchTap = null;
+        });
+
         element.addEventListener("click", (event: MouseEvent) => {
             event.stopPropagation();
-            if (event.target instanceof Element && event.target.closest("[data-omnigrid-group-toggle]")) return;
+            if (event.target instanceof Element && event.target.closest("[data-omnigrid-group-toggle]")) {
+                pendingTouchTap = null;
+                lastTouchTap = null;
+                return;
+            }
             const row = this.row;
             const column = cell.column;
-            if (!row || !column) return;
+            if (!row || !column) {
+                pendingTouchTap = null;
+                lastTouchTap = null;
+                return;
+            }
             this.callbacks.onCellClick(row, column, { ctrlKey: event.ctrlKey || event.metaKey, shiftKey: event.shiftKey });
             const interactiveTarget: boolean =
                 event.target instanceof Element &&
                 event.target !== element &&
                 event.target.closest("a, button, input, select, textarea, [contenteditable='true']") !== null;
             if (!interactiveTarget) element.focus({ preventScroll: true });
+
+            const touchTap: PendingTouchTap | null = pendingTouchTap;
+            pendingTouchTap = null;
+            if (touchTap?.isDoubleTap) {
+                lastTouchTap = null;
+                this.callbacks.onCellDoubleClick(row, column);
+            } else {
+                lastTouchTap = touchTap;
+            }
         });
         element.addEventListener("dblclick", (event: MouseEvent) => {
             event.stopPropagation();
