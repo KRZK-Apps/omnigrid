@@ -41,13 +41,23 @@ development), and optional behavior ships as plugins. Free **Base** plugins are 
 | `@omnigrid/quick-filter-plugin`                         | Quick search input mounted into a slot                                            |
 | `@omnigrid/column-filter-plugin`                        | Column filter popup menu                                                          |
 | `@omnigrid/aggregation-plugin`                          | Aggregation                                                                       |
+| `@omnigrid/csv-export-plugin`                           | CSV export with configurable buttons and row scopes                               |
 | **Style & themes**                                      |                                                                                   |
 | `@omnigrid/style`                                       | Required structural CSS                                                           |
 | `@omnigrid/default-theme`                               | Default light/dark colors                                                         |
 | `@omnigrid/mint-theme`                                  | Mint light/dark colors                                                            |
 | [Theme Builder](https://omnigrid.cc/demo/theme-builder) |                                                                                   |
 
-> Commercial **Pro** plugins (`@omnigrid/infinite-scroll-plugin`, `@omnigrid/tree-data-plugin`, …) are distributed under a commercial license from a separate repository. See [`LICENSE.PRO.md`](LICENSE.PRO.md).
+## Pro plugins
+
+Commercial Pro plugins are distributed from a separate repository under a commercial license. See
+[`LICENSE.PRO.md`](LICENSE.PRO.md).
+
+| Package                             | Description                                                      |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `@omnigrid/tree-data-plugin`        | Hierarchical tree data for flat parent-child or nested records  |
+| `@omnigrid/infinite-scroll-plugin`  | Bidirectional infinite scrolling with a bounded loading window  |
+| `@omnigrid/excel-export-plugin`     | Excel XLSX export with configurable buttons and row scopes      |
 
 ## Install (React)
 

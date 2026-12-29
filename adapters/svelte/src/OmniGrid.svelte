@@ -2896,11 +2896,10 @@
         options.overlayComponents;
         options.slotComponents;
         options.controlRenderers;
-        if (mounted) {
-            syncPool();
-            syncSlots();
-            refreshPopup?.();
-        }
+if (mounted) {
+        syncPool();
+        syncSlots();
+    }
     });
 
     $effect(() => {
