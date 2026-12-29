@@ -53,11 +53,11 @@ development), and optional behavior ships as plugins. Free **Base** plugins are 
 Commercial Pro plugins are distributed from a separate repository under a commercial license. See
 [`LICENSE.PRO.md`](LICENSE.PRO.md).
 
-| Package                             | Description                                                      |
-| ----------------------------------- | ---------------------------------------------------------------- |
-| `@omnigrid/tree-data-plugin`        | Hierarchical tree data for flat parent-child or nested records  |
-| `@omnigrid/infinite-scroll-plugin`  | Bidirectional infinite scrolling with a bounded loading window  |
-| `@omnigrid/excel-export-plugin`     | Excel XLSX export with configurable buttons and row scopes      |
+| Package                            | Description                                                    |
+| ---------------------------------- | -------------------------------------------------------------- |
+| `@omnigrid/tree-data-plugin`       | Hierarchical tree data for flat parent-child or nested records |
+| `@omnigrid/infinite-scroll-plugin` | Bidirectional infinite scrolling with a bounded loading window |
+| `@omnigrid/excel-export-plugin`    | Excel XLSX export with configurable buttons and row scopes     |
 
 ## Install (React)
 
@@ -117,5 +117,5 @@ const sorting = useMemo(() => new SortingPlugin<Row>(), []); // one instance per
 
 ## License
 
-Base packages (core, react, base plugins, style, themes): **MIT** © KRZK Apps.
-Pro plugins (`@omnigrid/infinite-scroll-plugin`, `@omnigrid/tree-data-plugin`): commercial license — see [`LICENSE.PRO.md`](LICENSE.PRO.md).
+Base packages: **MIT** © KRZK Apps.
+Pro plugins: commercial license — see [`LICENSE.PRO.md`](LICENSE.PRO.md).
