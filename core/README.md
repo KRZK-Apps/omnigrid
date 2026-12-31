@@ -21,6 +21,7 @@ available; the Svelte 5 adapter is under development.
 - **`Grid` / `GridApi`:** public entry point and contract used by adapters and plugins.
 - **State & Pipeline:** reactive state store paired with sequential data transforms (`raw → processed → virtualized`).
 - **2D Virtualization & Slots:** calculates visible rows, columns, and offsets while exposing slot mounts and header extensions for plugins.
+- **Extended row models:** grouped-row processors add structural rows before virtualization, while pinned-row providers supply viewport-relative rows without changing the scrollable row range.
 
 ## Quick start
 

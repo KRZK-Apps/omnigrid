@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { getCollapsedGroupDisplay, getTreeDataLeafIndent, renderGroupCellContent, renderGroupCellPlaceholder } from "./groupCell";
+import type { ReactColumnLeafDef, ReactTotalCellRenderParams } from "./reactColumnDef";
 import type { ContentBridge, PooledCellRenderInfo } from "./types";
 
 interface Row {
@@ -104,6 +105,201 @@ describe("getCollapsedGroupDisplay", () => {
 
         expect(stopPropagation).toHaveBeenCalledOnce();
         expect(toggleGroup).toHaveBeenCalledWith(group.id);
+    });
+});
+
+describe("expanded-group subtotal aggregation display", () => {
+    it("hides expanded group inline aggregates when the subtotal row owns the values", () => {
+        const group: GroupRowNode<Row> = {
+            type: "group",
+            id: "__root__/sector:Europe",
+            field: "sector",
+            key: "Europe",
+            level: 0,
+            expanded: true,
+            childrenCount: 1,
+            aggregations: { riskFactor: 4.5 },
+            suppressAggregations: true,
+            children: [],
+        };
+        const grid: GridApi<Row> = {
+            getState: () => ({ groupBy: ["sector"], groupColumnMode: "single" }),
+            methods: {},
+        } as unknown as GridApi<Row>;
+        const bridge: ContentBridge<Row> = { registry: {}, context: () => ({}) as SlotRenderContext<Row> };
+        const info: PooledCellRenderInfo<Row> = {
+            data: group as unknown as Row,
+            column: { id: "riskFactor" },
+            columnIndex: 1,
+            rowId: group.id,
+            rowIndex: 0,
+            colSpan: 1,
+        };
+
+        expect(renderGroupCellContent(info, bridge, grid)).toBe("");
+        expect(renderGroupCellPlaceholder(info, grid)).toBe("");
+        expect(renderGroupCellContent({ ...info, data: { ...group, suppressAggregations: undefined } as unknown as Row }, bridge, grid)).toBe(
+            "4.5",
+        );
+    });
+
+    it("uses the regular column renderer for total rows by default", () => {
+        const cellRenderer = vi.fn((params: CellRenderParams<Row>): ReactNode => `Risk ${String(params.value)}`);
+        const groupTotal: GroupRowNode<Row> = {
+            type: "group",
+            id: "__omnigrid_total__:group:__root__/sector:Europe",
+            field: "sector",
+            key: "Europe",
+            level: 0,
+            expanded: false,
+            childrenCount: 1,
+            aggregations: { riskFactor: 4.5 },
+            children: [],
+            totalKind: "group",
+            totalGroupId: "__root__/sector:Europe",
+            totalLabel: "Sub Total (Europe)",
+        };
+        const grid: GridApi<Row> = {
+            getState: () => ({ groupBy: ["sector"], groupColumnMode: "single" }),
+            methods: {},
+        } as unknown as GridApi<Row>;
+        const bridge: ContentBridge<Row> = { registry: {}, context: () => ({}) as SlotRenderContext<Row> };
+        const info: PooledCellRenderInfo<Row> = {
+            data: groupTotal as unknown as Row,
+            column: { id: "riskFactor", cellRenderer },
+            columnIndex: 1,
+            rowId: groupTotal.id,
+            rowIndex: 4,
+            colSpan: 1,
+        };
+
+        expect(renderGroupCellContent(info, bridge, grid)).toBe("Risk 4.5");
+        expect(cellRenderer).toHaveBeenCalledWith({
+            value: 4.5,
+            data: undefined,
+            column: info.column,
+            id: groupTotal.id,
+            index: 4,
+        });
+    });
+
+    it("allows a per-column total renderer override without changing data-row rendering", () => {
+        const cellRenderer = vi.fn((params: CellRenderParams<Row>): ReactNode => `Risk ${String(params.value)}`);
+        const totalCellRenderer = vi.fn((params: ReactTotalCellRenderParams<Row>): ReactNode => `Average ${String(params.value)}`);
+        const grandTotal: GroupRowNode<Row> = {
+            type: "group",
+            id: "__omnigrid_total__:grand",
+            field: "sector",
+            key: "Total",
+            level: 0,
+            expanded: false,
+            childrenCount: 1,
+            aggregations: { riskFactor: 4.5 },
+            children: [],
+            totalKind: "grand",
+            totalLabel: "Total:",
+        };
+        const column: ReactColumnLeafDef<Row> = {
+            id: "riskFactor",
+            cellRenderer,
+            totalCellRenderer,
+        };
+        const grid: GridApi<Row> = {
+            getState: () => ({ groupBy: ["sector"], groupColumnMode: "single" }),
+            methods: {},
+        } as unknown as GridApi<Row>;
+        const bridge: ContentBridge<Row> = { registry: {}, context: () => ({}) as SlotRenderContext<Row> };
+        const info: PooledCellRenderInfo<Row> = {
+            data: grandTotal as unknown as Row,
+            column,
+            columnIndex: 1,
+            rowId: grandTotal.id,
+            rowIndex: 5,
+            colSpan: 1,
+        };
+
+        expect(renderGroupCellContent(info, bridge, grid)).toBe("Average 4.5");
+        expect(totalCellRenderer).toHaveBeenCalledWith({
+            value: 4.5,
+            column,
+            id: grandTotal.id,
+            index: 5,
+            row: grandTotal,
+            totalKind: "grand",
+        });
+        expect(cellRenderer).not.toHaveBeenCalled();
+        expect(renderGroupCellPlaceholder(info, grid)).toBeUndefined();
+    });
+
+    it("renders per-level grand totals at the top level and subtotals in their own grouping columns", () => {
+        const grandTotal: GroupRowNode<Row> = {
+            type: "group",
+            id: "__omnigrid_total__:grand",
+            field: "sector",
+            key: "Total",
+            level: 0,
+            expanded: false,
+            childrenCount: 1,
+            aggregations: {},
+            children: [],
+            totalKind: "grand",
+            totalLabel: "Total:",
+        };
+        const groupTotal: GroupRowNode<Row> = {
+            ...grandTotal,
+            id: "__omnigrid_total__:group:sector:Europe",
+            key: "Europe",
+            level: 1,
+            totalKind: "group",
+            totalLabel: "Sub Total (Europe)",
+        };
+        const grid: GridApi<Row> = {
+            getState: () => ({ groupBy: ["sector", "cargoCategory"], groupColumnMode: "perLevel" }),
+            methods: {},
+        } as unknown as GridApi<Row>;
+        const bridge: ContentBridge<Row> = { registry: {}, context: () => ({}) as SlotRenderContext<Row> };
+        const topLevelInfo: PooledCellRenderInfo<Row> = {
+            data: grandTotal as unknown as Row,
+            column: { id: "sector", field: "sector" },
+            columnIndex: 0,
+            rowId: grandTotal.id,
+            rowIndex: 0,
+            colSpan: 1,
+        };
+        const nestedInfo: PooledCellRenderInfo<Row> = {
+            ...topLevelInfo,
+            column: { id: "cargoCategory", field: "cargoCategory" },
+            columnIndex: 1,
+        };
+
+        const grandTotalContent: ReactNode = renderGroupCellContent(topLevelInfo, bridge, grid);
+        expect(isValidElement(grandTotalContent)).toBe(true);
+        if (isValidElement(grandTotalContent)) {
+            expect((grandTotalContent.props as { children: ReactNode }).children).toBe("Total:");
+        }
+        expect(renderGroupCellContent(nestedInfo, bridge, grid)).toBeNull();
+        expect(renderGroupCellPlaceholder(topLevelInfo, grid)).toBe("Total:");
+        expect(renderGroupCellPlaceholder(nestedInfo, grid)).toBe("");
+
+        const groupTotalTopLevelInfo: PooledCellRenderInfo<Row> = {
+            ...topLevelInfo,
+            data: groupTotal as unknown as Row,
+            rowId: groupTotal.id,
+        };
+        const groupTotalNestedInfo: PooledCellRenderInfo<Row> = {
+            ...nestedInfo,
+            data: groupTotal as unknown as Row,
+            rowId: groupTotal.id,
+        };
+
+        expect(renderGroupCellContent(groupTotalTopLevelInfo, bridge, grid)).toBeNull();
+        const groupTotalContent: ReactNode = renderGroupCellContent(groupTotalNestedInfo, bridge, grid);
+        expect(isValidElement(groupTotalContent)).toBe(true);
+        if (isValidElement(groupTotalContent)) {
+            expect((groupTotalContent.props as { children: ReactNode }).children).toBe("Sub Total (Europe)");
+        }
+        expect(renderGroupCellPlaceholder(groupTotalTopLevelInfo, grid)).toBe("");
+        expect(renderGroupCellPlaceholder(groupTotalNestedInfo, grid)).toBe("Sub Total (Europe)");
     });
 });
 

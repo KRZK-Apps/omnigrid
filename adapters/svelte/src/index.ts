@@ -18,6 +18,8 @@ export type {
     SvelteGridOptions,
     SvelteGridStyle,
     SvelteGroupRowRenderer,
+    SvelteTotalCellRenderParams,
+    SvelteTotalCellRenderer,
     GridSizingMode,
     SvelteOverlayRenderer,
     SvelteRenderable,
@@ -28,10 +30,5 @@ export type {
 export type { ColumnDef as CoreColumnDef } from "@omnigrid/core";
 export { useGrid } from "./useGrid.svelte.js";
 export type { UseGridResult } from "./useGrid.svelte.js";
-export {
-    getColumnPresentationValues,
-    resolveCellClasses,
-    resolveCellStyle,
-    resolveColumnPresentation,
-} from "./styling.js";
+export { getColumnPresentationValues, resolveCellClasses, resolveCellStyle, resolveColumnPresentation } from "./styling.js";
 export type { ResolvedColumnPresentation } from "./styling.js";

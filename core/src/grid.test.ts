@@ -37,6 +37,61 @@ describe("Grid.getViewportData — pinned columns", () => {
         expect(pinnedIds(vd.pinnedRightColumns)).toEqual(["pr1"]);
     });
 
+    describe("Grid total-row extension points", () => {
+        it("caches grouped-row decoration across scroll-only viewport updates", () => {
+            const grid: Grid<Row> = new Grid<Row>({
+                columns: [{ id: "name", field: "name" }],
+                data: [{ name: "A" }, { name: "A" }, { name: "B" }],
+                rowHeight: 32,
+            });
+            grid.setState((state) => ({ ...state, groupBy: ["name"] }));
+            let processCount: number = 0;
+            grid.registerGroupedRowProcessor((rows) => {
+                processCount += 1;
+                return rows;
+            });
+            grid.setViewport({ width: 300, height: 96 });
+
+            grid.getViewportData();
+            grid.setViewport({ scrollTop: 32 });
+            grid.getViewportData();
+
+            expect(processCount).toBe(1);
+            grid.destroy();
+        });
+
+        it("asks pinned row providers for viewport-relative geometry", () => {
+            const grid: Grid<Row> = new Grid<Row>({
+                columns: [{ id: "name", field: "name" }],
+                data: [{ name: "A" }],
+                rowHeight: 32,
+            });
+            const totalRow = {
+                type: "group" as const,
+                id: "__total",
+                field: "",
+                key: "Total",
+                level: -1,
+                expanded: false,
+                childrenCount: 1,
+                aggregations: {},
+                children: [],
+                totalKind: "grand" as const,
+                totalLabel: "Total",
+            };
+            grid.registerPinnedBottomRowProvider(({ bodyViewportHeight }) => [
+                { row: totalRow, offset: bodyViewportHeight - 32 },
+            ]);
+            grid.setViewport({ width: 300, height: 160 });
+
+            const viewportData = grid.getViewportData();
+            const expectedBodyHeight: number =
+                grid.getState().viewport.height - grid.getState().headerRowHeight * (viewportData.headerRowCount + 1);
+            expect(viewportData.pinnedBottomRows).toEqual([{ row: totalRow, offset: expectedBodyHeight - 32 }]);
+            grid.destroy();
+        });
+    });
+
     it("composes offsets across the three groups and sums to totalWidth", () => {
         const grid = makeGrid(columns, 1000);
         const vd = grid.getViewportData();

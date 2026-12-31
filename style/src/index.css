@@ -226,6 +226,75 @@
     color: var(--omnigrid-cell-unselectable-color);
 }
 
+.omnigrid-row-total [role="gridcell"],
+.omnigrid-row[data-total-row] [role="gridcell"] {
+    background: var(--omnigrid-total-row-background, var(--omnigrid-header-background));
+    border-top: 1px solid var(--omnigrid-grid-border);
+    font-weight: 600;
+}
+
+.omnigrid-row-grand-total [role="gridcell"],
+.omnigrid-row[data-total-row="grand"] [role="gridcell"] {
+    background: var(
+        --omnigrid-grand-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-header-background, var(--omnigrid-cell-background)))
+    );
+    border-top: var(--omnigrid-grand-total-row-border-top, 1px solid var(--omnigrid-grid-border));
+    color: var(--omnigrid-grand-total-row-color, var(--omnigrid-header-color, var(--omnigrid-cell-color)));
+    font-weight: 700;
+}
+
+.omnigrid-row-grand-total,
+.omnigrid-row[data-total-row="grand"] {
+    background: var(
+        --omnigrid-grand-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-header-background, var(--omnigrid-cell-background)))
+    );
+}
+
+.omnigrid-row-group-total [role="gridcell"],
+.omnigrid-row[data-total-row="group"] [role="gridcell"] {
+    background: var(
+        --omnigrid-group-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-grid-background, var(--omnigrid-header-background)))
+    );
+    border-top: var(--omnigrid-group-total-row-border-top, 1px solid var(--omnigrid-grid-border));
+    color: var(--omnigrid-group-total-row-color, var(--omnigrid-cell-color));
+    font-weight: 600;
+}
+
+.omnigrid-row-group-total,
+.omnigrid-row[data-total-row="group"] {
+    background: var(
+        --omnigrid-group-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-grid-background, var(--omnigrid-header-background)))
+    );
+}
+
+.omnigrid-row-grand-total:hover [role="gridcell"],
+.omnigrid-row-grand-total.omnigrid-row-hover [role="gridcell"],
+.omnigrid-row[data-total-row="grand"]:hover [role="gridcell"],
+.omnigrid-row[data-total-row="grand"].omnigrid-row-hover [role="gridcell"] {
+    background: var(
+        --omnigrid-grand-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-header-background, var(--omnigrid-cell-background)))
+    ) !important;
+}
+
+.omnigrid-row-group-total:hover [role="gridcell"],
+.omnigrid-row-group-total.omnigrid-row-hover [role="gridcell"],
+.omnigrid-row[data-total-row="group"]:hover [role="gridcell"],
+.omnigrid-row[data-total-row="group"].omnigrid-row-hover [role="gridcell"] {
+    background: var(
+        --omnigrid-group-total-row-background,
+        var(--omnigrid-total-row-background, var(--omnigrid-grid-background, var(--omnigrid-header-background)))
+    ) !important;
+}
+
+.omnigrid-total-row-label {
+    font-weight: 600;
+}
+
 .omnigrid-row {
     user-select: none;
 }

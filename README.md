@@ -58,6 +58,7 @@ Commercial Pro plugins are distributed from a separate repository under a commer
 | `@omnigrid/tree-data-plugin`       | Hierarchical tree data for flat parent-child or nested records |
 | `@omnigrid/infinite-scroll-plugin` | Bidirectional infinite scrolling with a bounded loading window |
 | `@omnigrid/excel-export-plugin`    | Excel XLSX export with configurable buttons and row scopes     |
+| `@omnigrid/total-rows-plugin`      | Persistent grand totals and sticky subtotals for expanded groups |
 
 ## Install (React)
 

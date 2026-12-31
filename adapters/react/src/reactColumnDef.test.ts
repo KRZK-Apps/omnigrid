@@ -3,7 +3,14 @@ import type { ReactNode } from "react";
 import type { CellRenderParams, ColumnDef as CoreColumnDef } from "@omnigrid/core";
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { CellTooltipRenderContext, CellTooltipRenderer, ColumnDef, ReactColumnLeafDef, ReactGridOptions } from "./index";
+import type {
+    CellTooltipRenderContext,
+    CellTooltipRenderer,
+    ColumnDef,
+    ReactColumnLeafDef,
+    ReactGridOptions,
+    ReactTotalCellRenderParams,
+} from "./index";
 
 interface Row {
     name: string;
@@ -56,6 +63,23 @@ describe("React column types", () => {
         };
         void options;
         void invalidOptions;
+    });
+
+    it("requires total cell renderers to return ReactNode and provides total-row context", () => {
+        type Renderer = NonNullable<ReactColumnLeafDef<Row>["totalCellRenderer"]>;
+        const renderer: Renderer = ({ value, totalKind }: ReactTotalCellRenderParams<Row>): ReactNode =>
+            `${totalKind}: ${String(value)}`;
+        const column: ColumnDef<Row> = { id: "name", field: "name", totalCellRenderer: renderer };
+        const invalidRenderer = (_params: ReactTotalCellRenderParams<Row>): unknown => ({});
+        const invalidColumn: ColumnDef<Row> = {
+            id: "name",
+            field: "name",
+            // @ts-expect-error React total renderers must return ReactNode.
+            totalCellRenderer: invalidRenderer,
+        };
+
+        expectTypeOf(column.totalCellRenderer).toEqualTypeOf<Renderer | undefined>();
+        void invalidColumn;
     });
 
     it("allows column tooltip overrides and default tooltip options", () => {

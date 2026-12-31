@@ -162,8 +162,16 @@ export interface GroupRowNode<T> {
     childrenCount: number;
     /** Pre-computed per-column aggregates, keyed by column id. */
     aggregations: Record<string, unknown>;
+    /** Hides this expanded group's inline aggregate cells when subtotals are rendered separately. */
+    suppressAggregations?: boolean;
     /** Child nodes (sub-groups and leaf rows). */
     children: TreeRowNode<T>[];
+    /** Marks a synthetic total row instead of an expandable group header. */
+    totalKind?: "grand" | "group";
+    /** Group ID represented by a synthetic group-total row. */
+    totalGroupId?: string;
+    /** Display label for a synthetic total row. */
+    totalLabel?: string;
 }
 
 /**
@@ -224,6 +232,29 @@ export interface DataRowNode<T> {
 
 /** A row in the flattened grouped output — either a group or a data row. */
 export type TreeRowNode<T> = GroupRowNode<T> | DataRowNode<T>;
+
+/** Decorates grouped row models with plugin-contributed rows. */
+export type GroupedRowProcessor<T> = (rows: readonly TreeRowNode<T>[]) => TreeRowNode<T>[];
+
+/** A row rendered in the grid's fixed bottom overlay, outside scroll virtualization. */
+export interface PinnedBottomRow<T> {
+    /** Synthetic group-shaped row rendered with normal column geometry. */
+    row: GroupRowNode<T>;
+    /** Top offset relative to the row-body viewport. */
+    offset: number;
+    /** Index of this logical row in the flattened model. */
+    rowIndex?: number;
+}
+
+/** Resolves fixed bottom rows for the current viewport without mutating row data. */
+export type PinnedBottomRowProvider<T> = (context: {
+    rows: readonly TreeRowNode<T>[];
+    scrollTop: number;
+    viewportHeight: number;
+    /** Viewport height below the grid headers, where pinned rows are rendered. */
+    bodyViewportHeight: number;
+    rowHeight: number;
+}) => PinnedBottomRow<T>[];
 
 /**
  * A direct child in a cycle-free row group context.
@@ -1015,6 +1046,8 @@ export interface ViewportData<T> {
         /** Row height in pixels. */
         height?: number;
     }>;
+    /** Fixed total rows rendered above the bottom edge of the viewport. */
+    pinnedBottomRows: PinnedBottomRow<T>[];
     /** Scrollable (virtualized) leaf columns of the current horizontal window. */
     columns: Array<{ column: ColumnLeafDef<T>; index: number; offset: number; width: number }>;
     /** Left-pinned leaf columns — always visible, absolute offsets from 0. */
@@ -1748,6 +1781,18 @@ export interface CoreGridApi<T> {
      */
     getHeaderExtensions(position?: ColumnHeaderExtensionPosition): ColumnHeaderExtension<T>[];
     registerDataProcessor(processor: DataProcessor<T>): () => void;
+    /**
+     * Registers a grouped-row model decorator. Decorators run only when the
+     * underlying grouped row array changes, not on scroll-only viewport updates.
+     * @api
+     */
+    registerGroupedRowProcessor(processor: GroupedRowProcessor<T>): () => void;
+    /**
+     * Registers a provider for rows pinned to the bottom of the viewport.
+     * Providers must use cached model data for scroll-time resolution.
+     * @api
+     */
+    registerPinnedBottomRowProvider(provider: PinnedBottomRowProvider<T>): () => void;
     /**
      * Replaces the column definitions. Pass a second argument to update the shared leaf-column defaults.
      * @param columns - New column definitions.

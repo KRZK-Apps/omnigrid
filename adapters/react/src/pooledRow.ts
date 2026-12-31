@@ -132,6 +132,8 @@ export class PooledRowPane<T> {
         if (hovered && this.row) this.callbacks.onRowHover(this.row, false);
         this.row = row;
         this.host.dataset.rowIndex = String(row.index);
+        if (row.group?.totalKind) this.host.dataset.totalRow = row.group.totalKind;
+        else delete this.host.dataset.totalRow;
         this.host.classList.remove("omnigrid-row-hover");
         this.originX = originX;
         this.rowHasWrapText = columns.some((column) => column.column.wrapText);

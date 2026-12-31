@@ -31,6 +31,7 @@ import type {
     FilterModel,
     GridOptions,
     GridState,
+    GroupRowNode,
     HeaderGroupRenderParams,
     HeaderRenderParams,
     HeaderStyle,
@@ -135,6 +136,8 @@ interface RowLayerState<T> {
     pool: DomPool<T> | null;
     panes: PooledRowPane<T>[];
     paneMap: WeakMap<object, PooledRowPane<T>>;
+    pinnedPanes: Map<string, { element: HTMLDivElement; pane: PooledRowPane<T>; row: GroupRowNode<T> | null }>;
+    pinnedRowsRevision: number;
     columns: PooledColumn<T>[];
     windowKey: string;
     revision: number;
@@ -164,6 +167,8 @@ function createRowLayerState<T>(): RowLayerState<T> {
         pool: null,
         panes: [],
         paneMap: new WeakMap(),
+        pinnedPanes: new Map(),
+        pinnedRowsRevision: -1,
         columns: [],
         windowKey: "",
         revision: -1,
@@ -1251,6 +1256,7 @@ export function OmniGrid<T>({
             },
             onRowClick: (row, modifiers) => {
                 if (row.type === "group") {
+                    if (row.group?.totalKind) return;
                     if (row.group && typeof (grid as any).toggleGroup === "function") {
                         (grid as any).toggleGroup(row.group.id);
                     }
@@ -1273,6 +1279,7 @@ export function OmniGrid<T>({
                 syncActiveCellPresentation(activeCell);
                 if (column.stopRowClick) return;
                 if (row.type === "group") {
+                    if (row.group?.totalKind) return;
                     if (row.group && typeof (grid as any).toggleGroup === "function") {
                         (grid as any).toggleGroup(row.group.id);
                     }
@@ -1299,6 +1306,12 @@ export function OmniGrid<T>({
         if (!layerContextRef.current) layerContextRef.current = { bridge: buildBridge() };
         return layerContextRef.current.bridge;
     };
+
+    const getPinnedRowWidth = (layer: RowLayerState<T>): number =>
+        layer.columns.reduce<number>(
+            (width, column) => Math.max(width, column.offset + column.width - layer.originX),
+            layer.rowWidth,
+        );
 
     /**
      * Creates the DOM pool for a layer once its rows-layer element is available
@@ -1339,7 +1352,7 @@ export function OmniGrid<T>({
                         : { ...row, type: "leaf" };
                     const isLeft: boolean = layer === layers.left;
                     const isRight: boolean = layer === layers.right;
-                    const layout = isLeft ? spans.left : isRight ? spans.right : spans.central;
+                    const layout = spans ? (isLeft ? spans.left : isRight ? spans.right : spans.central) : null;
                     // Slice the full-group layout down to the windowed columns
                     // this layer renders: `columnRange` addresses `leafColumns`
                     // (scrollable) while pinned layers render their full group.
@@ -1388,20 +1401,21 @@ export function OmniGrid<T>({
 
         const state = grid.getState();
         const processed = getPoolData(grid);
+        const gridRevision: number = grid.getRevision();
 
         const processedChanged: boolean = layer.processed !== processed;
-        const changed = layer.revision !== grid.getRevision() || processedChanged;
+        const changed = layer.revision !== gridRevision || processedChanged;
         const shouldAnimate: boolean = Boolean(options.animateRows && layer.processed !== null && processedChanged);
         const animationPositions: Map<RowId, number> | null = shouldAnimate
             ? new Map(
                   layer.panes.flatMap((pane) => {
                       const row = pane.getRow();
-                      return row ? [[row.rowId, pane.getOffsetY()] as const] : [];
+                      return row && row.index >= 0 && !row.group?.totalKind ? [[row.rowId, pane.getOffsetY()] as const] : [];
                   }),
               )
             : null;
         if (changed) {
-            layer.revision = grid.getRevision();
+            layer.revision = gridRevision;
             layer.processed = processed;
             pool.invalidate();
         }
@@ -1419,6 +1433,54 @@ export function OmniGrid<T>({
             visibleRowRange: viewportData.visibleRowRange,
             rowWidth: layer.rowWidth,
         });
+        const pinnedRowWidth: number = getPinnedRowWidth(layer);
+        const activePinnedIds: Set<string> = new Set<string>();
+        for (const pinned of viewportData.pinnedBottomRows) {
+            const rowId: string = pinned.row.id;
+            activePinnedIds.add(rowId);
+            let entry = layer.pinnedPanes.get(rowId);
+            if (!entry) {
+                const element: HTMLDivElement = document.createElement("div");
+                rowsLayerRef.current?.appendChild(element);
+                const pane: PooledRowPane<T> = new PooledRowPane<T>(element, buildRowCallbacks(bridge), bridge);
+                element.style.zIndex = "6";
+                element.dataset.omnigridPinnedBottomRow = rowId;
+                layer.paneMap.set(element, pane);
+                layer.panes.push(pane);
+                entry = { element, pane, row: null };
+                layer.pinnedPanes.set(rowId, entry);
+            }
+            entry.element.style.display = "";
+            if (entry.row !== pinned.row) {
+                const pooledRow: PooledRow<T> = {
+                    index: pinned.rowIndex ?? -1,
+                    rowId: pinned.row.id,
+                    data: pinned.row as unknown as T,
+                    type: "group",
+                    group: pinned.row,
+                    offsetY: pinned.offset,
+                    height: state.rowHeight,
+                    width: pinnedRowWidth,
+                };
+                entry.pane.bind(pooledRow, layer.columns, layer.originX, null);
+                entry.row = pinned.row;
+            }
+            entry.pane.setOffsetY(pinned.offset);
+        }
+        for (const [rowKind, entry] of layer.pinnedPanes) {
+            if (!activePinnedIds.has(rowKind)) entry.element.style.display = "none";
+        }
+        if (layer.pinnedRowsRevision !== gridRevision) {
+            const activePinnedElements: Set<HTMLDivElement> = new Set<HTMLDivElement>(
+                Array.from(layer.pinnedPanes.entries())
+                    .filter(([rowId]) => activePinnedIds.has(rowId))
+                    .map(([, entry]) => entry.element),
+            );
+            for (const element of rowsLayerRef.current?.querySelectorAll<HTMLDivElement>("[data-omnigrid-pinned-bottom-row]") ?? []) {
+                if (!activePinnedElements.has(element)) element.style.display = "none";
+            }
+            layer.pinnedRowsRevision = gridRevision;
+        }
         // A pooled row's bound offset predates measurements of preceding rows.
         for (const host of pool.getHosts()) {
             const pane = layer.paneMap.get(host);
@@ -1522,13 +1584,14 @@ export function OmniGrid<T>({
                             pane.updateColumns(layer.columns, layer.originX, null, layer.rowWidth);
                             continue;
                         }
-                        const spans = getCachedRowSpans(currentViewportData, paneRow.data, paneRow.index);
-                        const layout = isLeft ? spans.left : isRight ? spans.right : spans.central;
+                        const paneRowWidth: number = paneRow.group?.totalKind ? getPinnedRowWidth(layer) : layer.rowWidth;
+                        const spans = paneRow.group?.totalKind ? null : getCachedRowSpans(currentViewportData, paneRow.data, paneRow.index);
+                        const layout = spans ? (isLeft ? spans.left : isRight ? spans.right : spans.central) : null;
                         pane.updateColumns(
                             layer.columns,
                             layer.originX,
                             sliceSpanLayoutForLayer(currentViewportData, layer.columns, isCentral, layout),
-                            layer.rowWidth,
+                            paneRowWidth,
                         );
                     }
                 };
@@ -1777,6 +1840,7 @@ export function OmniGrid<T>({
                 layer.pool?.destroy();
                 layer.pool = null;
                 layer.panes.length = 0;
+                layer.pinnedPanes.clear();
                 layer.paneMap = new WeakMap();
             }
             rowsLayerRef.current?.replaceChildren();
@@ -2421,7 +2485,12 @@ export function OmniGrid<T>({
                                 ref={horizontalViewportRef}
                                 role="grid"
                                 aria-label={ariaLabel}
-                                aria-rowcount={grid.getRows().length + headerRowCount + 1}
+                                aria-rowcount={
+                                    grid.getRows().length +
+                                    viewportData.pinnedBottomRows.filter((item) => item.row.totalKind === "grand").length +
+                                    headerRowCount +
+                                    1
+                                }
                                 aria-colcount={getVisibleNavigationColumns().length}
                                 data-horizontal-scroll-viewport="true"
                                 className={viewportClassName}

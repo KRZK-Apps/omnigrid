@@ -7,8 +7,10 @@ import type {
     Grid,
     GridOptions,
     GridState,
+    GroupRowNode,
     GroupRowRenderParams,
     OverlayComponentProps,
+    RowId,
     SlotRenderContext,
     UIControlDescriptor,
 } from "@omnigrid/core";
@@ -22,15 +24,7 @@ import type { Snippet } from "svelte";
  *
  * @api
  */
-export type SvelteRenderable<TParams> =
-    | string
-    | number
-    | boolean
-    | null
-    | undefined
-    | Node
-    | CheckboxControl
-    | Snippet<[TParams]>;
+export type SvelteRenderable<TParams> = string | number | boolean | null | undefined | Node | CheckboxControl | Snippet<[TParams]>;
 
 /**
  * Svelte-native renderer for a grouped row's group cell.
@@ -66,10 +60,7 @@ export interface SvelteSlotComponentParams<T> {
  *
  * @api
  */
-export type SvelteSlotRenderer<T> = (
-    payload: unknown,
-    context: SlotRenderContext<T>,
-) => SvelteRenderable<SvelteSlotComponentParams<T>>;
+export type SvelteSlotRenderer<T> = (payload: unknown, context: SlotRenderContext<T>) => SvelteRenderable<SvelteSlotComponentParams<T>>;
 
 /**
  * Registry of Svelte-native renderers for `SlotComponentContent`.
@@ -113,10 +104,34 @@ export interface SvelteCellTooltipParams {
  *
  * @api
  */
-export type SvelteCellTooltipRenderer = (
-    text: string,
-    context: SvelteCellTooltipRenderContext,
-) => SvelteRenderable<SvelteCellTooltipParams>;
+export type SvelteCellTooltipRenderer = (text: string, context: SvelteCellTooltipRenderContext) => SvelteRenderable<SvelteCellTooltipParams>;
+
+/**
+ * Context supplied to a custom renderer for a synthetic TotalRows cell.
+ *
+ * @api
+ */
+export interface SvelteTotalCellRenderParams<T> {
+    /** Aggregated value for this column. */
+    value: unknown;
+    /** Column whose aggregate is rendered. */
+    column: SvelteColumnLeafDef<T>;
+    /** Stable synthetic row ID. */
+    id: RowId;
+    /** Row position in the processed grid model. */
+    index: number;
+    /** Synthetic grand-total or group-subtotal row. */
+    row: GroupRowNode<T>;
+    /** Whether the synthetic row represents the whole grid or a group. */
+    totalKind: "grand" | "group";
+}
+
+/**
+ * Svelte renderer that overrides the regular column renderer for total rows.
+ *
+ * @api
+ */
+export type SvelteTotalCellRenderer<T> = (params: SvelteTotalCellRenderParams<T>) => SvelteRenderable<SvelteTotalCellRenderParams<T>>;
 
 /**
  * Parameters passed to a custom Svelte control renderer and its returned snippet.
@@ -151,10 +166,12 @@ export type SvelteControlRenderers = Partial<Record<UIControlDescriptor["type"],
  */
 export type SvelteColumnLeafDef<T> = Omit<
     ColumnLeafDef<T>,
-    "cellRenderer" | "headerRenderer" | "cellTooltipRenderer" | "cellTooltipClassName"
+    "cellRenderer" | "headerRenderer" | "cellTooltipRenderer" | "cellTooltipClassName" | "totalCellRenderer"
 > & {
     /** Returns scalar/DOM content or a Svelte snippet that receives cell params. @api */
     cellRenderer?: (params: CellRenderParams<T>) => SvelteRenderable<CellRenderParams<T>>;
+    /** Overrides the regular cell renderer only for TotalRows grand-total and group-subtotal cells. @api */
+    totalCellRenderer?: SvelteTotalCellRenderer<T>;
     /** Returns scalar/DOM content or a Svelte snippet that receives the column. @api */
     headerRenderer?: (column: ColumnDef<T>) => SvelteRenderable<ColumnDef<T>>;
     /** Overrides the grid-level renderer for this column's truncated content. @api */
@@ -189,13 +206,7 @@ export type SvelteColumnDef<T> = SvelteColumnLeafDef<T> | SvelteColumnGroupDef<T
  */
 export type SvelteGridOptions<T> = Omit<
     GridOptions<T>,
-    | "columns"
-    | "defaultColumnDef"
-    | "overlayComponents"
-    | "slotComponents"
-    | "cellTooltipRenderer"
-    | "cellTooltipClassName"
-    | "controlRenderers"
+    "columns" | "defaultColumnDef" | "overlayComponents" | "slotComponents" | "cellTooltipRenderer" | "cellTooltipClassName" | "controlRenderers"
 > & {
     /** Svelte-native columns or framework-neutral core definitions. Use adapter types for Svelte renderers. @api */
     columns?: (SvelteColumnDef<T> | ColumnDef<T>)[];
@@ -249,7 +260,7 @@ type OmniGridPropsBase<T> = Omit<SvelteGridOptions<T>, "onGridReady"> & {
     minHeight?: number;
     /** Called after the grid DOM is mounted and measured. @api */
     onGridReady?: (grid: Grid<T>) => void;
-}
+};
 
 /**
  * Props accepted by the Svelte 5 grid component.
