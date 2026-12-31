@@ -54,10 +54,13 @@ import type {
     RowTransaction,
     ScrollPosition,
     GridStateUpdateOptions,
+    GroupedRowProcessor,
     SlotMount,
     SlotName,
     TransactionResult,
     TreeRowNode,
+    PinnedBottomRow,
+    PinnedBottomRowProvider,
     ViewportData,
     ViewportState,
 } from "./types.js";
@@ -119,6 +122,10 @@ export class Grid<T> implements GridApi<T> {
     private readonly pluginRegistrations = new Map<GridPlugin<T>, () => void>();
     private readonly headerExtensions = new Map<string, ColumnHeaderExtension<T>>();
     private readonly dataProcessors = new Set<DataProcessor<T>>();
+    private readonly groupedRowProcessors = new Set<GroupedRowProcessor<T>>();
+    private readonly pinnedBottomRowProviders = new Set<PinnedBottomRowProvider<T>>();
+    private decoratedGroupedRowsSource: TreeRowNode<T>[] | null = null;
+    private decoratedGroupedRowsCache: TreeRowNode<T>[] | null = null;
     private rowHierarchy?: RowHierarchy<T>;
     private rowSelection?: RowSelection;
     private readonly resolveRowId: NonNullable<GridOptions<T>["getRowId"]>;
@@ -491,8 +498,24 @@ export class Grid<T> implements GridApi<T> {
         const columnRange = Grid.expandColumnRangeForSpans(scrollable, baseColumnRange);
 
         const hasVariable: boolean = this.virtualizer.hasVariableHeights;
-        const grouped: TreeRowNode<T>[] = this.getGroupedRows();
+        const grouped: TreeRowNode<T>[] = this.getDisplayGroupedRows();
         const rowCount: number = grouped.length > 0 ? grouped.length : processedData.length;
+        const pinnedBottomRows: PinnedBottomRow<T>[] = [];
+        const bodyViewportHeight: number = Math.max(
+            0,
+            state.viewport.height - state.headerRowHeight * (headerRowCount + 1),
+        );
+        for (const provider of this.pinnedBottomRowProviders) {
+            pinnedBottomRows.push(
+                ...provider({
+                    rows: grouped,
+                    scrollTop: this.scrollPosition.scrollTop,
+                    viewportHeight: state.viewport.height,
+                    bodyViewportHeight,
+                    rowHeight: state.rowHeight,
+                }),
+            );
+        }
         const rowRange: Range = this.virtualizer.getRowRange(
             rowCount,
             this.scrollPosition.scrollTop,
@@ -593,6 +616,7 @@ export class Grid<T> implements GridApi<T> {
                         height: rowHeights ? (rowHeights[index] as number) : state.rowHeight,
                     };
                 }),
+            pinnedBottomRows,
             columns,
             pinnedLeftColumns,
             pinnedRightColumns,
@@ -736,9 +760,23 @@ export class Grid<T> implements GridApi<T> {
      * @api
      */
     public getRows(): unknown[] {
-        const customRows =
-            typeof (this as any).getGroupedRows === "function" ? (this as any).getGroupedRows() : undefined;
+        const customRows: TreeRowNode<T>[] = this.getDisplayGroupedRows();
         return customRows && customRows.length > 0 ? customRows : this.getProcessedData();
+    }
+
+    private getDisplayGroupedRows(): TreeRowNode<T>[] {
+        const source: TreeRowNode<T>[] = this.getGroupedRows();
+        if (source.length === 0 || this.groupedRowProcessors.size === 0) return source;
+        if (this.decoratedGroupedRowsSource === source && this.decoratedGroupedRowsCache !== null) {
+            return this.decoratedGroupedRowsCache;
+        }
+        let rows: TreeRowNode<T>[] = source;
+        for (const processor of this.groupedRowProcessors) {
+            rows = processor(rows);
+        }
+        this.decoratedGroupedRowsSource = source;
+        this.decoratedGroupedRowsCache = rows;
+        return rows;
     }
 
     /**
@@ -1713,6 +1751,30 @@ export class Grid<T> implements GridApi<T> {
         return unregister;
     }
 
+    public registerGroupedRowProcessor(processor: GroupedRowProcessor<T>): () => void {
+        this.assertActive();
+        this.groupedRowProcessors.add(processor);
+        this.decoratedGroupedRowsSource = null;
+        this.decoratedGroupedRowsCache = null;
+        this.refresh();
+        return () => {
+            if (!this.groupedRowProcessors.delete(processor)) return;
+            this.decoratedGroupedRowsSource = null;
+            this.decoratedGroupedRowsCache = null;
+            if (!this.destroyed) this.refresh();
+        };
+    }
+
+    public registerPinnedBottomRowProvider(provider: PinnedBottomRowProvider<T>): () => void {
+        this.assertActive();
+        this.pinnedBottomRowProviders.add(provider);
+        this.refresh();
+        return () => {
+            if (!this.pinnedBottomRowProviders.delete(provider)) return;
+            if (!this.destroyed) this.refresh();
+        };
+    }
+
     public headerClick(columnId: string, multiSort = false): void {
         this.assertActive();
         this.events.emit("headerClick", { columnId, multiSort });
@@ -1928,6 +1990,10 @@ export class Grid<T> implements GridApi<T> {
         this.cleanupPlugins.forEach((cleanup) => cleanup());
         this.cleanupPlugins.clear();
         this.dataProcessors.clear();
+        this.groupedRowProcessors.clear();
+        this.pinnedBottomRowProviders.clear();
+        this.decoratedGroupedRowsSource = null;
+        this.decoratedGroupedRowsCache = null;
         this.headerExtensions.clear();
         this.pipeline.clear();
         this.rowHierarchy = undefined;

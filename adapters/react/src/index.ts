@@ -6,6 +6,8 @@ export type {
     CellTooltipRenderer,
     CellTooltipRenderContext,
     ReactCellRenderer,
+    ReactTotalCellRenderer,
+    ReactTotalCellRenderParams,
     ReactColumnDef,
     ReactColumnDef as ColumnDef,
     ReactColumnGroupDef,

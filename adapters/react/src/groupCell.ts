@@ -3,6 +3,7 @@ import { type ReactNode, createElement } from "react";
 import type { ColumnLeafDef, GridApi, GroupRowNode, RowId, TreeRowNode } from "@omnigrid/core";
 
 import { type ContentBridge, contentToReactNode } from "./content.js";
+import type { ReactColumnLeafDef } from "./reactColumnDef.js";
 
 type ToggleGroupMethod = (groupId: string) => void;
 type GridWithToggleGroup<T> = GridApi<T> & { toggleGroup?: ToggleGroupMethod };
@@ -127,6 +128,18 @@ export function renderGroupCellContent<T>(
     if (isGroupRowNode<T>(node)) {
         const role = getGroupColumnRole(column, groupBy, mode);
         if (role.isGroupColumn) {
+            if (node.totalKind) {
+                const totalLevel: number = node.totalKind === "grand" ? 0 : node.level;
+                if (mode === "perLevel" && role.level !== totalLevel) return null;
+                return createElement(
+                    "span",
+                    {
+                        className: "omnigrid-total-row-label",
+                        style: { paddingLeft: node.totalKind === "group" && mode === "single" ? `${node.level * 20}px` : undefined },
+                    },
+                    node.totalLabel ?? node.key,
+                );
+            }
             const level: number = node.level;
             if (mode !== "single" && role.level !== node.level) return null;
             const chevronName: string = node.expanded ? "chevron-down" : "chevron-right";
@@ -184,8 +197,23 @@ export function renderGroupCellContent<T>(
                 createElement("span", { className: "omnigrid-group-cell-label omnigrid-cell-truncated" }, node.key),
             );
         }
+        if (node.suppressAggregations) return "";
+        const value: unknown = node.aggregations[column.id];
+        const totalCellRenderer: ReactColumnLeafDef<T>["totalCellRenderer"] = (column as ReactColumnLeafDef<T>).totalCellRenderer;
+        if (node.totalKind && totalCellRenderer) {
+            return contentToReactNode(
+                totalCellRenderer({
+                    value,
+                    column,
+                    id: info.rowId,
+                    index: info.rowIndex,
+                    row: node,
+                    totalKind: node.totalKind,
+                }),
+                bridgeArg,
+            );
+        }
         if (column.cellRenderer) {
-            const value: unknown = node.aggregations[column.id];
             const rendered: unknown = (column.cellRenderer as (params: unknown) => unknown)({
                 value,
                 data: undefined,
@@ -201,7 +229,6 @@ export function renderGroupCellContent<T>(
             return content;
         }
         // Non-group column within a group row: show pre-computed aggregate.
-        const value: unknown = node.aggregations[column.id];
         return column.valueFormatter ? column.valueFormatter(value) : String(value ?? "");
     }
 
@@ -249,6 +276,11 @@ export function renderGroupCellPlaceholder<T>(
     if (isGroupRowNode<T>(node)) {
         const role = getGroupColumnRole(column, groupBy, mode);
         if (role.isGroupColumn) {
+            if (node.totalKind) {
+                const totalLevel: number = node.totalKind === "grand" ? 0 : node.level;
+                if (mode === "perLevel" && role.level !== totalLevel) return "";
+                return node.totalLabel ?? node.key;
+            }
             const level: number = node.level;
             if (mode !== "single" && role.level !== node.level) return "";
             if (groupRowRenderer) {
@@ -269,7 +301,9 @@ export function renderGroupCellPlaceholder<T>(
             }
             return `${node.expanded ? "▼" : "▶"} ${node.key}`;
         }
-        if (column.cellRenderer) return undefined;
+        if (node.suppressAggregations) return "";
+        const totalCellRenderer: ReactColumnLeafDef<T>["totalCellRenderer"] = (column as ReactColumnLeafDef<T>).totalCellRenderer;
+        if (column.cellRenderer || (node.totalKind && totalCellRenderer)) return undefined;
         const value: unknown = node.aggregations[column.id];
         return column.valueFormatter ? column.valueFormatter(value) : String(value ?? "");
     }

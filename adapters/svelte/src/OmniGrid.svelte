@@ -70,6 +70,7 @@
         SvelteOverlayRenderer,
         SvelteSlotComponentParams,
         SvelteSlotComponentRegistry,
+        SvelteTotalCellRenderParams,
     } from "./types.js";
     import { materializeCheckboxControl, materializeSlotContent, resolveControlIcon } from "./slotContent.js";
     import { useGrid } from "./useGrid.svelte.js";
@@ -108,6 +109,7 @@
         content: HTMLDivElement;
         snippet: MountedSnippet<CellRenderParams<T>> | null;
         groupSnippet: MountedSnippet<GroupRowRenderParams<T>> | null;
+        totalSnippet: MountedSnippet<SvelteTotalCellRenderParams<T>> | null;
         editorNode: Node | null;
         editorSnippet: MountedSnippet<SvelteControlRendererParams> | null;
         editorCleanups: Set<() => void>;
@@ -122,6 +124,7 @@
         content: unknown;
         params?: CellRenderParams<T>;
         groupParams?: GroupRowRenderParams<T>;
+        totalParams?: SvelteTotalCellRenderParams<T>;
         paddingLeft?: number;
     }
 
@@ -137,6 +140,7 @@
         scrollTop: number;
         animationPositions: Map<RowId, number> | null;
         columnsKey: string;
+        pinnedRows: Map<string, { host: HTMLDivElement; row: GroupRowNode<T> | null; columnsKey: string }>;
     }
 
     interface RowSpanLayouts {
@@ -271,6 +275,7 @@
             scrollTop: 0,
             animationPositions: null,
             columnsKey: "",
+            pinnedRows: new Map(),
         },
         center: {
             rowsLayer: null,
@@ -284,6 +289,7 @@
             scrollTop: 0,
             animationPositions: null,
             columnsKey: "",
+            pinnedRows: new Map(),
         },
         right: {
             rowsLayer: null,
@@ -297,6 +303,7 @@
             scrollTop: 0,
             animationPositions: null,
             columnsKey: "",
+            pinnedRows: new Map(),
         },
     };
     const spanCache: RowSpanCache<T> = {
@@ -359,11 +366,7 @@
                 ? `height: ${typeof height === "number" ? `${height}px` : height};`
                 : sizingMode === "fill"
                   ? `height: ${
-                        objectStyleHeight !== undefined
-                            ? cssStyleValue("height", objectStyleHeight)
-                            : fillHeight === null
-                              ? "100%"
-                              : `${fillHeight}px`
+                        objectStyleHeight !== undefined ? cssStyleValue("height", objectStyleHeight) : fillHeight === null ? "100%" : `${fillHeight}px`
                     };`
                   : "";
         const scaleStyle: string = options.scale !== undefined ? `--omnigrid-scale: ${options.scale};` : "";
@@ -501,10 +504,7 @@
         const deltaY: number = previousOffsetY - currentOffsetY;
         if (Math.abs(deltaY) < 1 || typeof element.animate !== "function") return;
 
-        const animation: Animation = element.animate(
-            [{ translate: `0px ${deltaY}px` }, { translate: "0px 0px" }],
-            { duration: 180, easing: "ease-out" },
-        );
+        const animation: Animation = element.animate([{ translate: `0px ${deltaY}px` }, { translate: "0px 0px" }], { duration: 180, easing: "ease-out" });
         rowAnimations.set(element, animation);
         const clearAnimation = (): void => {
             if (rowAnimations.get(element) === animation) rowAnimations.delete(element);
@@ -773,9 +773,7 @@
     function cssStyleValue(property: string, value: string | number): string {
         if (typeof value === "string" || value === 0 || property.startsWith("--")) return String(value);
         const unprefixedProperty: string = property.replace(/^(Webkit|Moz|ms|O)(?=[A-Z])/, "");
-        const normalizedProperty: string = unprefixedProperty.length > 0
-            ? unprefixedProperty[0]!.toLowerCase() + unprefixedProperty.slice(1)
-            : property;
+        const normalizedProperty: string = unprefixedProperty.length > 0 ? unprefixedProperty[0]!.toLowerCase() + unprefixedProperty.slice(1) : property;
         return UNITLESS_STYLE_PROPERTIES.has(property) || UNITLESS_STYLE_PROPERTIES.has(normalizedProperty) ? String(value) : `${value}px`;
     }
 
@@ -1249,7 +1247,10 @@
             const groupBy: string[] = grid.getState().groupBy ?? [];
             const mode: "single" | "perLevel" = grid.getState().groupColumnMode ?? "single";
             const role = getGroupColumnRole(column, groupBy, mode);
-            if (role.isGroupColumn && mode === "perLevel" && role.level !== row.data.level) return { content: "" };
+            const groupRowLevel: number = row.data.totalKind === "grand" ? 0 : row.data.level;
+            if (role.isGroupColumn && mode === "perLevel" && role.level !== groupRowLevel) {
+                return { content: "" };
+            }
             const groupParams: GroupRowRenderParams<T> = {
                 node: row.data,
                 column,
@@ -1259,11 +1260,40 @@
                 state: grid.getState(),
             };
             if (role.isGroupColumn) {
+                if (row.data.totalKind) {
+                    return {
+                        content: row.data.totalLabel ?? row.data.key,
+                        paddingLeft: row.data.totalKind === "group" && mode === "single" ? row.data.level * 20 : 0,
+                    };
+                }
                 const groupRowRenderer = grid.getState().groupRowRenderer;
                 if (groupRowRenderer) return { content: groupRowRenderer(groupParams), groupParams };
                 return { content: createGroupCellContent(row.data, column) ?? "" };
             }
+            if (row.data.suppressAggregations) return { content: "" };
             const value: unknown = row.data.aggregations[column.id];
+            const svelteColumn: SvelteColumnLeafDef<T> = column as SvelteColumnLeafDef<T>;
+            if (row.data.totalKind && svelteColumn.totalCellRenderer) {
+                const totalParams: SvelteTotalCellRenderParams<T> = {
+                    value,
+                    column: svelteColumn,
+                    id: row.rowId,
+                    index: row.index,
+                    row: row.data,
+                    totalKind: row.data.totalKind,
+                };
+                return { content: svelteColumn.totalCellRenderer(totalParams), totalParams };
+            }
+            if (row.data.totalKind && svelteColumn.cellRenderer) {
+                const params: CellRenderParams<T> = {
+                    id: row.rowId,
+                    index: row.index,
+                    data: undefined as T,
+                    column,
+                    value,
+                };
+                return { content: svelteColumn.cellRenderer(params), params };
+            }
             return { content: column.valueFormatter ? column.valueFormatter(value) : String(value ?? "") };
         }
 
@@ -1407,6 +1437,8 @@
                 pooledCell.snippet = null;
                 pooledCell.groupSnippet?.dispose();
                 pooledCell.groupSnippet = null;
+                pooledCell.totalSnippet?.dispose();
+                pooledCell.totalSnippet = null;
             }
             if (customRenderer) {
                 const params: SvelteControlRendererParams = {
@@ -1458,9 +1490,7 @@
             } else {
                 const draftChanged: boolean = !Object.is(pooledCell.editorDraftValue, editingCell.draftValue);
                 const needsReplace: boolean =
-                    !pooledCell.editorNode ||
-                    pooledCell.editorSnippet !== null ||
-                    (draftChanged && (editorType === "date" || editorType === "select"));
+                    !pooledCell.editorNode || pooledCell.editorSnippet !== null || (draftChanged && (editorType === "date" || editorType === "select"));
                 if (needsReplace) {
                     disposeCellEditor(pooledCell);
                     const context: SlotRenderContext<T> = { api: grid, state: grid.getState() };
@@ -1512,7 +1542,20 @@
         disposeCellEditor(pooledCell);
         const resolvedContent: ResolvedCellContent<T> = resolveCellContent(row, column);
         pooledCell.content.style.paddingLeft = `${resolvedContent.paddingLeft ?? 0}px`;
-        if (isSnippet<CellRenderParams<T>>(resolvedContent.content) && resolvedContent.params) {
+        if (isSnippet<SvelteTotalCellRenderParams<T>>(resolvedContent.content) && resolvedContent.totalParams) {
+            pooledCell.snippet?.dispose();
+            pooledCell.snippet = null;
+            pooledCell.groupSnippet?.dispose();
+            pooledCell.groupSnippet = null;
+            if (pooledCell.totalSnippet) {
+                pooledCell.totalSnippet.update(resolvedContent.content, resolvedContent.totalParams);
+            } else {
+                pooledCell.content.replaceChildren();
+                pooledCell.totalSnippet = mountSnippet(pooledCell.content, resolvedContent.content, resolvedContent.totalParams);
+            }
+        } else if (isSnippet<CellRenderParams<T>>(resolvedContent.content) && resolvedContent.params) {
+            pooledCell.totalSnippet?.dispose();
+            pooledCell.totalSnippet = null;
             pooledCell.groupSnippet?.dispose();
             pooledCell.groupSnippet = null;
             if (pooledCell.snippet) {
@@ -1522,6 +1565,8 @@
                 pooledCell.snippet = mountSnippet(pooledCell.content, resolvedContent.content, resolvedContent.params);
             }
         } else if (isSnippet<GroupRowRenderParams<T>>(resolvedContent.content) && resolvedContent.groupParams) {
+            pooledCell.totalSnippet?.dispose();
+            pooledCell.totalSnippet = null;
             pooledCell.snippet?.dispose();
             pooledCell.snippet = null;
             if (pooledCell.groupSnippet) {
@@ -1531,6 +1576,8 @@
                 pooledCell.groupSnippet = mountSnippet(pooledCell.content, resolvedContent.content, resolvedContent.groupParams);
             }
         } else {
+            pooledCell.totalSnippet?.dispose();
+            pooledCell.totalSnippet = null;
             pooledCell.snippet?.dispose();
             pooledCell.snippet = null;
             pooledCell.groupSnippet?.dispose();
@@ -1640,20 +1687,14 @@
 
     function getVisibleNavigationColumns(): ColumnLeafDef<T>[] {
         const viewportData: ViewportData<T> = grid.getViewportData();
-        return [
-            ...viewportData.pinnedLeftLeafColumns,
-            ...viewportData.leafColumns,
-            ...viewportData.pinnedRightLeafColumns,
-        ];
+        return [...viewportData.pinnedLeftLeafColumns, ...viewportData.leafColumns, ...viewportData.pinnedRightLeafColumns];
     }
 
     function syncActiveCellPresentation(activeCell: ActiveCell | null): void {
         for (const cell of Array.from(rootElement.querySelectorAll<HTMLElement>('[role="gridcell"][data-column-id]'))) {
             const rowElement: HTMLElement | null = cell.closest<HTMLElement>("[data-row-index]");
             const isActive: boolean =
-                activeCell !== null &&
-                Number(rowElement?.dataset.rowIndex) === activeCell.rowIndex &&
-                cell.dataset.columnId === activeCell.columnId;
+                activeCell !== null && Number(rowElement?.dataset.rowIndex) === activeCell.rowIndex && cell.dataset.columnId === activeCell.columnId;
             cell.tabIndex = isActive ? 0 : -1;
             if (isActive) cell.setAttribute("data-active", "true");
             else cell.removeAttribute("data-active");
@@ -1665,12 +1706,10 @@
             pendingCellNavigation = null;
             return;
         }
-        const cell: HTMLElement | undefined = Array.from(rootElement.querySelectorAll<HTMLElement>('[role="gridcell"][data-column-id]')).find(
-            (candidate) => {
-                const rowElement: HTMLElement | null = candidate.closest<HTMLElement>("[data-row-index]");
-                return rowElement?.dataset.rowIndex === String(rowIndex) && candidate.dataset.columnId === columnId;
-            },
-        );
+        const cell: HTMLElement | undefined = Array.from(rootElement.querySelectorAll<HTMLElement>('[role="gridcell"][data-column-id]')).find((candidate) => {
+            const rowElement: HTMLElement | null = candidate.closest<HTMLElement>("[data-row-index]");
+            return rowElement?.dataset.rowIndex === String(rowIndex) && candidate.dataset.columnId === columnId;
+        });
         if (cell) {
             cell.focus({ preventScroll: true });
         } else if (attempts < 12) {
@@ -1770,6 +1809,7 @@
                         const row: PooledRow<unknown> | undefined = boundRows.get(host);
                         if (!row) return;
                         if (isGroupRow(row.data)) {
+                            if (row.data.totalKind) return;
                             toggleGroup(row.data.id);
                             return;
                         }
@@ -1805,6 +1845,8 @@
                     if (!viewportData) return;
                     boundRows.set(host, row);
                     element.dataset.rowIndex = String(row.index);
+                    if (isGroupRow(row.data) && row.data.totalKind) element.dataset.totalRow = row.data.totalKind;
+                    else delete element.dataset.totalRow;
                     updateRowClasses(element, row);
                     element.setAttribute("aria-rowindex", String(viewportData.headerRowCount + row.index + 2));
                     element.setAttribute("aria-selected", String(element.classList.contains("omnigrid-row-selected")));
@@ -1844,6 +1886,7 @@
                                 content,
                                 snippet: null,
                                 groupSnippet: null,
+                                totalSnippet: null,
                                 editorNode: null,
                                 editorSnippet: null,
                                 editorCleanups: new Set(),
@@ -1878,18 +1921,14 @@
                                     : Number.POSITIVE_INFINITY;
                                 pendingTouchTap = {
                                     ...tap,
-                                    isDoubleTap:
-                                        elapsed >= 0 && elapsed <= touchDoubleTapDelayMs && distance <= touchDoubleTapDistancePx,
+                                    isDoubleTap: elapsed >= 0 && elapsed <= touchDoubleTapDelayMs && distance <= touchDoubleTapDistancePx,
                                 };
                             });
                             cell.addEventListener("pointermove", (event: PointerEvent) => {
                                 if (
                                     pendingTouchTap &&
                                     event.pointerType === "touch" &&
-                                    Math.hypot(
-                                        event.clientX - pendingTouchTap.clientX,
-                                        event.clientY - pendingTouchTap.clientY,
-                                    ) > touchDoubleTapDistancePx
+                                    Math.hypot(event.clientX - pendingTouchTap.clientX, event.clientY - pendingTouchTap.clientY) > touchDoubleTapDistancePx
                                 ) {
                                     pendingTouchTap = null;
                                     lastTouchTap = null;
@@ -1991,20 +2030,14 @@
                                 const activeEdit: GridState<T>["editingCell"] = grid.getState().editingCell;
                                 const currentRow: PooledRow<unknown> | undefined = boundRows.get(host);
                                 const columnId: string | undefined = cell.dataset.columnId;
-                                if (
-                                    !activeEdit ||
-                                    activeEdit.rowId !== currentRow?.rowId ||
-                                    activeEdit.columnId !== columnId
-                                ) {
+                                if (!activeEdit || activeEdit.rowId !== currentRow?.rowId || activeEdit.columnId !== columnId) {
                                     return;
                                 }
                                 const target: EventTarget | null = event.relatedTarget;
                                 if (
                                     target instanceof Node &&
                                     (cell.contains(target) ||
-                                        (target instanceof Element &&
-                                            target.closest("[data-omnigrid-nested-popup], [data-omnigrid-filter-trigger]") !==
-                                                null))
+                                        (target instanceof Element && target.closest("[data-omnigrid-nested-popup], [data-omnigrid-filter-trigger]") !== null))
                                 ) {
                                     return;
                                 }
@@ -2021,12 +2054,9 @@
                         const cell: HTMLDivElement = pooledCell.element;
                         const hadFlashClass: boolean = cell.classList.contains("omnigrid-cell-flashed");
                         const flashKey: string = `${row.rowId}:${layout.column.id}`;
-                        const flashTimestamp: number | undefined =
-                            layout.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(flashKey);
+                        const flashTimestamp: number | undefined = layout.column.cellFlash === false ? undefined : grid.getState().flashedCells.get(flashKey);
                         const isFlashed: boolean =
-                            cellFlashDurationMs !== false &&
-                            flashTimestamp !== undefined &&
-                            Date.now() - flashTimestamp <= cellFlashDurationMs;
+                            cellFlashDurationMs !== false && flashTimestamp !== undefined && Date.now() - flashTimestamp <= cellFlashDurationMs;
                         const preserveFlash: boolean =
                             hadFlashClass && isFlashed && pooledCell.flashKey === flashKey && pooledCell.flashTimestamp === flashTimestamp;
                         const restartFlash: boolean = hadFlashClass && isFlashed && !preserveFlash;
@@ -2038,8 +2068,7 @@
                         const editable: boolean = !isGroupRow(row.data) && grid.isCellEditable(row.rowId, layout.column.id, row.index);
                         const activeCell: ActiveCell | null = grid.getState().activeCell;
                         const visibleColumns: ColumnLeafDef<T>[] = getVisibleNavigationColumns();
-                        const active: boolean =
-                            activeCell?.rowIndex === row.index && activeCell.columnId === layout.column.id;
+                        const active: boolean = activeCell?.rowIndex === row.index && activeCell.columnId === layout.column.id;
                         cell.tabIndex = active ? 0 : -1;
                         if (active) cell.setAttribute("data-active", "true");
                         else cell.removeAttribute("data-active");
@@ -2116,7 +2145,7 @@
                     const element: HTMLDivElement = host as HTMLDivElement;
                     element.replaceChildren();
                     for (const cell of pooledCellsByRow.get(host) ?? []) {
-                        if (!cell.snippet && !cell.groupSnippet) cell.content.replaceChildren();
+                        if (!cell.snippet && !cell.groupSnippet && !cell.totalSnippet) cell.content.replaceChildren();
                     }
                     delete element.dataset.rowIndex;
                 },
@@ -2309,10 +2338,7 @@
             ];
             const cell: HTMLDivElement = document.createElement("div");
             cell.setAttribute("role", "columnheader");
-            cell.setAttribute(
-                "aria-colindex",
-                String(getVisibleNavigationColumns().findIndex((item) => item.id === column.id) + 1),
-            );
+            cell.setAttribute("aria-colindex", String(getVisibleNavigationColumns().findIndex((item) => item.id === column.id) + 1));
             cell.dataset.columnId = column.id;
             cell.className = headerClasses.filter(Boolean).join(" ");
             cell.style.left = `${layout.offset - originX}px`;
@@ -2608,6 +2634,28 @@
 
     function destroyPoolLayer(layer: PoolLayer<T>): void {
         if (layer.pool) {
+            for (const entry of layer.pinnedRows.values()) {
+                const host: HTMLDivElement = entry.host;
+                cancelRowAnimation(host);
+                rowResizeObservers.get(host)?.disconnect();
+                rowResizeObservers.delete(host);
+                rowMeasureVersions.set(host, (rowMeasureVersions.get(host) ?? 0) + 1);
+                boundRows.delete(host);
+                for (const cell of pooledCellsByRow.get(host) ?? []) {
+                    disposeCellEditor(cell);
+                    cell.snippet?.dispose();
+                    cell.snippet = null;
+                    cell.groupSnippet?.dispose();
+                    cell.groupSnippet = null;
+                    cell.totalSnippet?.dispose();
+                    cell.totalSnippet = null;
+                    cell.content.replaceChildren();
+                }
+                layer.pool.recycleAuxiliaryRow(host);
+            }
+        }
+        layer.pinnedRows.clear();
+        if (layer.pool) {
             for (const host of layer.pool.getHosts()) {
                 cancelRowAnimation(host as HTMLDivElement);
                 rowResizeObservers.get(host)?.disconnect();
@@ -2620,6 +2668,8 @@
                     cell.snippet = null;
                     cell.groupSnippet?.dispose();
                     cell.groupSnippet = null;
+                    cell.totalSnippet?.dispose();
+                    cell.totalSnippet = null;
                     cell.content.replaceChildren();
                 }
             }
@@ -2648,7 +2698,11 @@
             return;
         }
 
-        const columnsKey: string = JSON.stringify(layer.columns.map((item) => [item.column.id, item.offset, item.width]));
+        const columnsKey: string = JSON.stringify([layer.width, layer.originX, layer.columns.map((item) => [item.column.id, item.offset, item.width])]);
+        const pinnedRowWidth: number = layer.columns.reduce<number>(
+            (width, column) => Math.max(width, column.offset + column.width - layer.originX),
+            layer.width,
+        );
         if (!layer.pool) layer.pool = createPool(layer);
         const processedChanged: boolean = layer.data !== null && layer.data !== data;
         const animationPositions: Map<RowId, number> | null =
@@ -2668,6 +2722,7 @@
         }
         if (columnsKey !== layer.columnsKey && layer.columnsKey !== "") layer.pool.invalidate();
         layer.columnsKey = columnsKey;
+        layer.scrollTop = scrollTop;
 
         layer.pool.update({
             data,
@@ -2678,6 +2733,38 @@
             visibleRowRange: viewportData.visibleRowRange,
             rowWidth: layer.width,
         });
+        const activePinnedRows: Set<string> = new Set<string>();
+        for (const pinned of viewportData.pinnedBottomRows) {
+            const rowId: string = pinned.row.id;
+            activePinnedRows.add(rowId);
+            let entry = layer.pinnedRows.get(rowId);
+            if (!entry) {
+                const host: HTMLDivElement = layer.pool.createAuxiliaryRow() as HTMLDivElement;
+                host.style.zIndex = "6";
+                entry = { host, row: null, columnsKey: "" };
+                layer.pinnedRows.set(rowId, entry);
+            }
+            entry.host.style.display = "";
+            if (entry.row !== pinned.row || entry.columnsKey !== columnsKey) {
+                const pooledRow: PooledRow<unknown> = {
+                    index: pinned.rowIndex ?? -1,
+                    rowId: pinned.row.id,
+                    data: pinned.row,
+                    type: "group",
+                    group: pinned.row,
+                    offsetY: pinned.offset + scrollTop,
+                    height: state.rowHeight,
+                    width: pinnedRowWidth,
+                };
+                layer.pool.bindAuxiliaryRow(entry.host, pooledRow);
+                entry.row = pinned.row;
+                entry.columnsKey = columnsKey;
+            }
+            layer.pool.transformAuxiliaryRow(entry.host, pinned.offset + scrollTop);
+        }
+        for (const [rowKind, entry] of layer.pinnedRows) {
+            if (!activePinnedRows.has(rowKind)) entry.host.style.display = "none";
+        }
         if (synchronous) {
             for (const rowHost of layer.pool.getHosts()) {
                 const rowIndex: number = Number((rowHost as HTMLElement).dataset.rowIndex);
@@ -2712,8 +2799,7 @@
                     const editable: boolean = !isGroupRow(row.data) && grid.isCellEditable(row.rowId, layout.column.id, row.index);
                     const activeCell: ActiveCell | null = grid.getState().activeCell;
                     const columns: ColumnLeafDef<T>[] = getVisibleNavigationColumns();
-                    const isActive: boolean =
-                        activeCell?.rowIndex === row.index && activeCell.columnId === layout.column.id;
+                    const isActive: boolean = activeCell?.rowIndex === row.index && activeCell.columnId === layout.column.id;
                     pooledCell.element.tabIndex = isActive ? 0 : -1;
                     if (isActive) pooledCell.element.setAttribute("data-active", "true");
                     else pooledCell.element.removeAttribute("data-active");
@@ -2760,11 +2846,9 @@
 
         const viewportData: ViewportData<T> = grid.getViewportData();
         const needsHorizontalScroll: boolean = viewportData.totalWidth > Math.ceil(width);
-        horizontalViewport.style.overflowX =
-            hasOverlay && state.overlay.blockScroll ? "hidden" : needsHorizontalScroll ? "auto" : "hidden";
+        horizontalViewport.style.overflowX = hasOverlay && state.overlay.blockScroll ? "hidden" : needsHorizontalScroll ? "auto" : "hidden";
         const autoViewportHeight: number = Math.min(viewportData.totalHeight + headerHeight, AUTO_HEIGHT_MAX);
-        const verticalScrollportHeight: number =
-            sizingMode === "auto" ? Math.min(viewportData.totalHeight, AUTO_HEIGHT_MAX - headerHeight) : bodyHeight;
+        const verticalScrollportHeight: number = sizingMode === "auto" ? Math.min(viewportData.totalHeight, AUTO_HEIGHT_MAX - headerHeight) : bodyHeight;
         if (sizingMode === "auto") {
             horizontalViewport.style.height = `${autoViewportHeight}px`;
             horizontalViewport.style.minHeight = `${Math.min(headerHeight + minHeight * state.rowHeight, AUTO_HEIGHT_MAX)}px`;
@@ -2896,10 +2980,10 @@
         options.overlayComponents;
         options.slotComponents;
         options.controlRenderers;
-if (mounted) {
-        syncPool();
-        syncSlots();
-    }
+        if (mounted) {
+            syncPool();
+            syncSlots();
+        }
     });
 
     $effect(() => {
@@ -2978,8 +3062,7 @@ if (mounted) {
             const isBounded: boolean = observed
                 ? hasBoundedFillParentHeight(parentHasDefinedHeight, parent.style.height, parentMinHeight, parentHeight)
                 : parentHasDefinedHeight && (parentHeight > 0 || parentMinHeight > 0);
-            fillHeight =
-                isBounded && parentContentHeight > 0 && layoutHasMeasuredHeight ? parentContentHeight : FILL_ZERO_HEIGHT_FALLBACK;
+            fillHeight = isBounded && parentContentHeight > 0 && layoutHasMeasuredHeight ? parentContentHeight : FILL_ZERO_HEIGHT_FALLBACK;
         };
 
         const parentObserver: ResizeObserver = new ResizeObserver(() => updateFillHeight(true));
@@ -3169,10 +3252,7 @@ if (mounted) {
             const anchorRect: DOMRect = anchor.getBoundingClientRect();
             const tooltipRect: DOMRect = validationTooltip.getBoundingClientRect();
             const belowTop: number = anchorRect.bottom + 6;
-            const top: number =
-                belowTop + tooltipRect.height <= window.innerHeight - 8
-                    ? belowTop
-                    : Math.max(8, anchorRect.top - tooltipRect.height - 6);
+            const top: number = belowTop + tooltipRect.height <= window.innerHeight - 8 ? belowTop : Math.max(8, anchorRect.top - tooltipRect.height - 6);
             validationTooltip.style.left = `${Math.max(8, Math.min(anchorRect.left, window.innerWidth - tooltipRect.width - 8))}px`;
             validationTooltip.style.top = `${top}px`;
         };
@@ -3188,9 +3268,7 @@ if (mounted) {
 
         hideValidationTooltip = (anchor?: HTMLElement): void => {
             if (anchor && validationAnchor !== anchor) return;
-            validationAnchor
-                ?.querySelector<HTMLElement>(".omnigrid-cell-editor-control")
-                ?.removeAttribute("aria-describedby");
+            validationAnchor?.querySelector<HTMLElement>(".omnigrid-cell-editor-control")?.removeAttribute("aria-describedby");
             validationAnchor = null;
             validationTooltip.replaceChildren();
             validationTooltip.style.display = "none";
@@ -3573,8 +3651,13 @@ if (mounted) {
 
 <div
     bind:this={rootElement}
-    class="omnigrid-root omnigrid-adapter-svelte {className}{suppressColumnBorders ? ' omnigrid-no-column-borders' : ''}"
-    class:omnigrid-no-row-hover={suppressRowHoverHighlight}
+    class={[
+        "omnigrid-root",
+        "omnigrid-adapter-svelte",
+        className,
+        suppressColumnBorders && "omnigrid-no-column-borders",
+        suppressRowHoverHighlight && "omnigrid-no-row-hover",
+    ]}
     style={rootStyle}
 >
     <div class="omnigrid-layout" style={layoutStyle}>
@@ -3592,7 +3675,10 @@ if (mounted) {
                     data-horizontal-scroll-viewport="true"
                     role="grid"
                     aria-label={ariaLabel}
-                    aria-rowcount={grid.getRows().length + grid.getViewportData().headerRowCount + 1}
+                    aria-rowcount={grid.getRows().length +
+                        grid.getViewportData().pinnedBottomRows.filter((item) => item.row.totalKind === "grand").length +
+                        grid.getViewportData().headerRowCount +
+                        1}
                     aria-colcount={getVisibleNavigationColumns().length}
                     onscroll={handleScroll}
                 >

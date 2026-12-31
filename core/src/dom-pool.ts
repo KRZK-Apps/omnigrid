@@ -70,6 +70,30 @@ export class DomPool<T> {
         return this.hosts;
     }
 
+    /** Creates an adapter-owned row host that is not managed by the virtualized ring. @api */
+    public createAuxiliaryRow(): RowHost<T> {
+        this.assertActive();
+        return this.bindings.createRow();
+    }
+
+    /** Binds data to an adapter-owned auxiliary row host. @api */
+    public bindAuxiliaryRow(host: RowHost<T>, row: PooledRow<T>): void {
+        this.assertActive();
+        this.bindings.bindRow(host, row);
+    }
+
+    /** Applies a position to an adapter-owned auxiliary row host. @api */
+    public transformAuxiliaryRow(host: RowHost<T>, offsetY: number): void {
+        this.assertActive();
+        this.bindings.transformRow(host, offsetY);
+    }
+
+    /** Clears an adapter-owned auxiliary row host. @api */
+    public recycleAuxiliaryRow(host: RowHost<T>): void {
+        this.assertActive();
+        this.bindings.recycleRow(host);
+    }
+
     /**
      * Processes the next viewport frame. Idempotent: calls bindings
      * ONLY for nodes that have actually changed and returns an info
